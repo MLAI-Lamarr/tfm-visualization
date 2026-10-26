@@ -14,6 +14,7 @@ from tfm_viz import WEIGHTS_DIR
 from tfm_viz.data import sample_task
 from tfm_viz.exporters.base import ExportSpec, HookCapture
 from tfm_viz.exporters.readout import READOUT_SUFFIXES, readout
+from tfm_viz.view import stage
 
 CHECKPOINT = WEIGHTS_DIR / "tabpfn_v1" / CHECKPOINT_NAME
 NUM_LAYERS = 12
@@ -113,6 +114,54 @@ def sample_inputs(rows: int = 60, train_size: int = 50, batch: int = 1, seed: in
     }
 
 
+def view(num_heads: int, max_features: int, max_classes: int) -> dict:
+    """The view spec (see tfm_viz/view.py): the stages of the forward pass, in order."""
+    return {
+        "inputs": {"x": "features", "y": "labels", "train_size": "train_size",
+                   "num_classes": "num_classes", "layer_weights": "default_layer_weights"},
+        "limits": {"max_features": max_features, "max_classes": max_classes},
+        "layers": {"count": NUM_LAYERS, "heads": num_heads,
+                   "accuracy": "layer_{layer}_probe_accuracy", "probs": "layer_{layer}_probe_probs"},
+        "final": {"probs": "final_probs", "pred": "final_pred", "accuracy": "final_accuracy"},
+        "sections": [
+            {"id": "preprocess", "title": "Preprocessing", "per_layer": False, "stages": [
+                stage("normalized", "Normalize", "preprocess_normalized", "RowMatrix",
+                      "(x − mean_train) / std_train"),
+                stage("used_features", "Drop constant features", "preprocess_used_features", "FeatureMask",
+                      "keep if min_train ≠ max_train"),
+                stage("outliers_removed", "Soft-clip outliers", "preprocess_outliers_removed", "RowMatrix",
+                      "clip beyond mean ± 4·std of the train inliers"),
+                stage("model_input", "Model input", "preprocess_output", "RowMatrix",
+                      "x · 100 / #used, zero-padded to 100"),
+            ]},
+            {"id": "embedding", "title": "Embedding", "per_layer": False, "stages": [
+                stage("embedding", "Embedding", "embedding", "RowMatrix", "x · W_x + y · W_y (train rows only)"),
+            ]},
+            {"id": "layer", "title": "Layer", "per_layer": True, "stages": [
+                stage("q", "Query", "layer_{layer}_attn_q", "HeadMatrix", "Q = x · W_Q"),
+                stage("k", "Key", "layer_{layer}_attn_k", "HeadMatrix", "K = x · W_K"),
+                stage("v", "Value", "layer_{layer}_attn_v", "HeadMatrix", "V = x · W_V"),
+                stage("scores", "Scores", "layer_{layer}_attn_scores", "AttentionMatrix", "Q · Kᵀ / √d"),
+                stage("probs", "Attention", "layer_{layer}_attn_probs", "AttentionMatrix",
+                      "softmax over the train-row keys"),
+                stage("context", "Context", "layer_{layer}_attn_context", "HeadMatrix", "P · V"),
+                stage("attn_out", "Attention output", "layer_{layer}_attn_out", "RowMatrix",
+                      "concat(heads) · W_O"),
+                stage("post_attn", "Add & norm", "layer_{layer}_post_attn", "RowMatrix",
+                      "h = LayerNorm(x + w · attn)"),
+                stage("mlp_out", "MLP", "layer_{layer}_mlp_out", "RowMatrix", "GELU(h · W_1) · W_2"),
+                stage("output", "Add & norm", "layer_{layer}_output", "RowMatrix",
+                      "LayerNorm(h + w · mlp)"),
+                stage("probe", "Logit lens", "layer_{layer}_probe_probs", "ClassProbs",
+                      "softmax(probe_layer(output) / 0.8)"),
+            ]},
+            {"id": "final", "title": "Prediction", "per_layer": False, "stages": [
+                stage("final", "Prediction", "final_probs", "ClassProbs", "softmax(decoder(output) / 0.8)"),
+            ]},
+        ],
+    }
+
+
 def build() -> ExportSpec:
     model, config = load_model(CHECKPOINT)
     module = TabPFNGraph(model, load_probes(model)).eval()
@@ -157,6 +206,7 @@ def build() -> ExportSpec:
             "layer_hooks": list(LAYER_HOOKS),
             "probe_layers": list(PROBE_LAYERS),
             "softmax_temperature": SOFTMAX_TEMPERATURE,
+            "view": view(config["nhead"], config["num_features"], config["max_num_classes"]),
             "notes": {
                 "x": "(rows, batch, features) raw features, train rows first, at most num_features "
                      "features (extra ones are dropped); NaN = missing",

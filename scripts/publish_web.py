@@ -1,0 +1,64 @@
+"""Copy exports and dataset presets into the web app's static folder.
+
+    uv run python scripts/publish_web.py [--model tabpfn_v1 ...]
+
+Writes web/static/data/ (gitignored):
+  index.json                      {"models": [...], "datasets": [...]}
+  models/<model>/manifest.json    the export manifest plus "chunks" (the ONNX file's parts in
+                                  order), "onnx_bytes" and "onnx_sha256" (the browser cache key)
+  models/<model>/<model>.onnx.partN
+  datasets/<name>.json            see tfm_viz.data.preset
+The ONNX file is split so no single file is too large to fetch and cache.
+"""
+import argparse
+import hashlib
+import json
+import shutil
+
+from tfm_viz import EXPORTS_DIR, ROOT
+from tfm_viz.data import PRESETS, preset
+from tfm_viz.exporters import REGISTRY
+
+DATA_DIR = ROOT / "web" / "static" / "data"
+CHUNK_BYTES = 16 * 1024 * 1024
+
+
+def publish_model(model: str) -> None:
+    manifest = json.loads((EXPORTS_DIR / model / "manifest.json").read_text())
+    out_dir = DATA_DIR / "models" / model
+    shutil.rmtree(out_dir, ignore_errors=True)
+    out_dir.mkdir(parents=True)
+
+    data = (EXPORTS_DIR / model / manifest["onnx"]).read_bytes()
+    chunks = []
+    for i, start in enumerate(range(0, len(data), CHUNK_BYTES)):
+        chunks.append(f"{manifest['onnx']}.part{i}")
+        (out_dir / chunks[-1]).write_bytes(data[start:start + CHUNK_BYTES])
+    manifest["chunks"] = chunks
+    manifest["onnx_bytes"] = len(data)
+    manifest["onnx_sha256"] = hashlib.sha256(data).hexdigest()
+    (out_dir / "manifest.json").write_text(json.dumps(manifest))
+    print(f"{model}: {len(chunks)} chunks, {len(data) / 1e6:.0f} MB")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--model", nargs="*", choices=sorted(REGISTRY),
+                        help="models to publish (default: every model that has an export)")
+    args = parser.parse_args()
+    models = args.model or [m for m in sorted(REGISTRY) if (EXPORTS_DIR / m / "manifest.json").exists()]
+    if not models:
+        raise SystemExit("no exports found; run scripts/export_onnx.py first")
+
+    for model in models:
+        publish_model(model)
+    (DATA_DIR / "datasets").mkdir(parents=True, exist_ok=True)
+    for name in PRESETS:
+        (DATA_DIR / "datasets" / f"{name}.json").write_text(json.dumps(preset(name)))
+    published = sorted(p.name for p in (DATA_DIR / "models").iterdir() if p.is_dir())
+    (DATA_DIR / "index.json").write_text(json.dumps({"models": published, "datasets": sorted(PRESETS)}))
+    print(f"wrote {DATA_DIR}")
+
+
+if __name__ == "__main__":
+    main()

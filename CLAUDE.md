@@ -12,7 +12,12 @@ uv run python scripts/download_weights.py tabpfn_v1        # base checkpoint -> 
 uv run python scripts/export_onnx.py --model tabpfn_v1 --check
 uv run pytest                                              # parity tests: trimmed model vs reference fixture, ONNX vs torch
 uv run python scripts/make_reference.py                    # regenerate tests/fixtures/tabpfn_v1_reference.npz
+uv run python scripts/publish_web.py                       # exports + dataset presets -> web/static/data/
+cd web && npm install && npm run dev                       # frontend on localhost (needs publish_web.py first)
+cd web && npm run check && npm run test:e2e                # typecheck; Playwright smoke test against the published model
 ```
+
+Node 22 via nvm. The frontend is localhost-only for now (hosting is undecided).
 
 Not a git repository yet.
 
@@ -43,8 +48,25 @@ Each model is a **trimmed copy of its original inference code**, not the full up
 - `scripts/export_onnx.py`: generic CLI. Writes `exports/<model>/{<model>.onnx, manifest.json, sample.npz}`. `exports/` is gitignored.
 - `scripts/download_weights.py`: `CHECKPOINTS` table of url → path per model.
 - `scripts/make_reference.py`: reference fixture from the upstream code.
+- `scripts/publish_web.py`: splits each export's ONNX file into 16 MB chunks and writes `web/static/data/{index.json, models/<model>/, datasets/<name>.json}` (gitignored). The manifest gets `chunks`, `onnx_bytes` and `onnx_sha256` (the browser cache key).
+- `tfm_viz/view.py`: the **view spec** schema (`RENDERERS`, `INPUT_BINDINGS`, `stage()`, `validate_view()`). Each exporter writes `metadata["view"]`; `export_onnx.py` validates it before writing the manifest.
+- `tfm_viz/data.py` also holds `PRESETS` and `preset()`: the datasets offered in the web app (iris 60 rows, 50 train).
+- `web/`: the frontend (see below).
 - `notebooks/`: usage notebooks (ipykernel and matplotlib are dev dependencies).
-- `tests/`: parity tests per model. `tests/fixtures/` holds the reference `.npz` files.
+- `tests/`: parity tests per model, plus `test_view.py` (every model's view spec names real graph inputs/outputs with the right rank, every renderer has a component in `web/src/lib/renderers/`, presets are well-formed). `tests/fixtures/` holds the reference `.npz` files.
+
+## Web frontend (`web/`)
+
+SvelteKit 3 + Svelte 5 (runes), static adapter, TypeScript, onnxruntime-web 1.30.0 (WASM). Plain CSS with tokens in `src/app.css`. Imports use the `#lib/...` subpath alias **with file extensions** (`#lib/types.ts`, `#lib/state/app.svelte.ts`).
+
+**Ground rule: no computation in `web/`.** Everything shown is an ONNX output; the frontend only packs inputs (`src/lib/feeds.ts`, driven by `view.inputs`), indexes outputs (`src/lib/tensor.ts`) and renders.
+
+- `src/lib/engine/`: `worker.ts` (onnxruntime session in a Web Worker), `chunks.ts` (fetch chunks, Cache API keyed by model + sha256), `engine.ts` (main-thread client; serializes runs, newer requests supersede waiting ones), `protocol.ts`.
+- `src/lib/state/app.svelte.ts`: `App` state: table cells as text (empty = NaN), labels (−1 = unknown for test rows), train size, live/manual mode (300 ms debounce), latest result.
+- `src/lib/renderers/`: one generic component per view-spec renderer, registered in `index.ts`, props in `props.ts`. Currently placeholders that show the tensor shape.
+- `src/lib/components/`: `InputTable`, `RunBar`, `ForwardPass` (interim: all stages of layer 0).
+- `vite.config.ts` copies the ort WASM runtime to `static/ort/` and sets COOP/COEP headers by middleware (SvelteKit ignores `server.headers`), so ort runs multi-threaded.
+- `tests/smoke.e2e.ts`: Playwright (Chromium) smoke test.
 
 ### Adding a model
 

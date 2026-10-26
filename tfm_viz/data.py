@@ -1,8 +1,13 @@
-"""Small real classification tasks for sample inputs and reference fixtures."""
+"""Small real classification tasks: sample inputs, reference fixtures and the web dataset presets."""
 import numpy as np
 from sklearn.datasets import load_breast_cancer, load_iris, load_wine
 
 DATASETS = {"iris": load_iris, "breast_cancer": load_breast_cancer, "wine": load_wine}
+
+# Datasets offered in the web frontend: name -> (dataset, rows, default train_size, seed)
+PRESETS = {
+    "iris": ("iris", 60, 50, 0),
+}
 
 
 def sample_task(dataset: str, rows: int, batch: int, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
@@ -16,3 +21,18 @@ def sample_task(dataset: str, rows: int, batch: int, seed: int = 0) -> tuple[np.
     rng = np.random.default_rng(seed)
     idx = np.stack([rng.choice(len(X), rows, replace=False) for _ in range(batch)], axis=1)
     return X[idx].astype(np.float32), y[idx].astype(np.float32)
+
+
+def preset(name: str) -> dict:
+    """A web dataset preset: one row subset with feature and class names (JSON-serializable)."""
+    dataset, rows, train_size, seed = PRESETS[name]
+    bunch = DATASETS[dataset]()
+    x, y = sample_task(dataset, rows, 1, seed)
+    return {
+        "name": name,
+        "feature_names": [str(f) for f in bunch.feature_names],
+        "class_names": [str(c) for c in bunch.target_names],
+        "rows": x[:, 0].astype(np.float64).round(4).tolist(),
+        "labels": y[:, 0].astype(int).tolist(),
+        "train_size": train_size,
+    }

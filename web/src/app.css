@@ -1,0 +1,35 @@
+:root {
+	--bg: #ffffff;
+	--surface: #f7f7f8;
+	--text: #1d1d1f;
+	--muted: #6b6b73;
+	--border: #dcdce0;
+	--accent: #3b6fd8;
+	--danger: #c8373b;
+	--test-bg: #f2f6fd;
+	--mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+	color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #151517;
+		--surface: #1e1e21;
+		--text: #e8e8ea;
+		--muted: #9a9aa3;
+		--border: #34343a;
+		--accent: #7aa2f0;
+		--danger: #ef6b6e;
+		--test-bg: #1b2232;
+		color-scheme: dark;
+	}
+}
+
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--text);
+	font:
+		14px/1.4 system-ui,
+		sans-serif;
+}

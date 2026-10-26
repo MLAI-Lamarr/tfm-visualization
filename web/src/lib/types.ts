@@ -1,0 +1,71 @@
+/** Shapes of the files scripts/publish_web.py writes to static/data/ (see tfm_viz/view.py). */
+
+export type Renderer = 'RowMatrix' | 'FeatureMask' | 'HeadMatrix' | 'AttentionMatrix' | 'ClassProbs';
+export type InputBinding = 'features' | 'labels' | 'train_size' | 'num_classes' | 'default_layer_weights';
+
+export interface Stage {
+	id: string;
+	title: string;
+	/** ONNX output name; "{layer}" is replaced by the layer index in per-layer sections */
+	output: string;
+	renderer: Renderer;
+	formula: string;
+}
+
+export interface Section {
+	id: string;
+	title: string;
+	per_layer: boolean;
+	stages: Stage[];
+}
+
+export interface View {
+	inputs: Record<string, InputBinding>;
+	limits: { max_features: number; max_classes: number };
+	layers: { count: number; heads: number; accuracy: string; probs: string };
+	final: { probs: string; pred: string; accuracy: string };
+	sections: Section[];
+}
+
+export interface TensorInfo {
+	name: string;
+	dtype: string;
+	sample_shape: number[];
+}
+
+export interface Manifest {
+	model: string;
+	inputs: TensorInfo[];
+	outputs: TensorInfo[];
+	default_layer_weights: number[][];
+	view: View;
+	chunks: string[];
+	onnx_bytes: number;
+	onnx_sha256: string;
+}
+
+export interface Dataset {
+	name: string;
+	feature_names: string[];
+	class_names: string[];
+	rows: number[][];
+	labels: number[];
+	train_size: number;
+}
+
+export interface Index {
+	models: string[];
+	datasets: string[];
+}
+
+export type TensorType = 'float32' | 'int64' | 'bool';
+export type TensorArray = Float32Array | BigInt64Array | Uint8Array;
+
+/** A tensor as it crosses the worker boundary (bool tensors are Uint8Array) */
+export interface TensorData {
+	type: TensorType;
+	dims: number[];
+	data: TensorArray;
+}
+
+export type Tensors = Record<string, TensorData>;

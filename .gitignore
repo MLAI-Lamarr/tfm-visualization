@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 exports/
 weights/
+web/node_modules/
