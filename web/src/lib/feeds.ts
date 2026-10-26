@@ -1,6 +1,6 @@
 /**
- * Packs the UI's input values into the graph's input tensors, following the view spec's input
- * bindings. Only packing: every computation happens inside the graph.
+ * Packs the UI's input values into the graph's input tensors, following the input bindings of
+ * the manifest's structure. Only packing: every computation happens inside the graph.
  */
 import type { InputBinding, Manifest, TensorData, Tensors } from '#lib/types.ts';
 
@@ -35,6 +35,6 @@ function bound(binding: InputBinding, manifest: Manifest, input: InputValues): T
 
 export function buildFeeds(manifest: Manifest, input: InputValues): Tensors {
 	return Object.fromEntries(
-		Object.entries(manifest.view.inputs).map(([name, binding]) => [name, bound(binding, manifest, input)])
+		Object.entries(manifest.structure.inputs).map(([name, binding]) => [name, bound(binding, manifest, input)])
 	);
 }

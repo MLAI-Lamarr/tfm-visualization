@@ -7,25 +7,27 @@
 	import ClassLegend from '#lib/viz/ClassLegend.svelte';
 	import { classColor } from '#lib/viz/colors.ts';
 	import { theme } from '#lib/viz/theme.svelte.ts';
+	import { TRAIN_ROW_NOTE } from '#lib/renderers/props.ts';
 	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
 
 	let { app }: { app: App } = $props();
 
 	const H = 56;
-	const view = $derived(app.manifest!.view);
+	const structure = $derived(app.manifest!.structure);
 	const outputs = $derived(app.result!.outputs);
 	const classes = $derived(app.dataset!.class_names);
 	const row = $derived(app.focus);
 	const label = $derived(app.labels[row]);
+	const train = $derived(row < app.result!.trainSize);
 
 	const columns = $derived([
-		...Array.from({ length: view.layers.count }, (_, l) => ({
+		...Array.from({ length: structure.layers.count }, (_, l) => ({
 			layer: l as number | null,
 			name: `L${l}`,
-			probs: outputs[fill(view.layers.probs, l)],
-			accuracy: at(outputs[fill(view.layers.accuracy, l)], 0)
+			probs: outputs[fill(structure.layers.probs, l)],
+			accuracy: at(outputs[fill(structure.layers.accuracy, l)], 0)
 		})),
-		{ layer: null, name: 'Out', probs: outputs[view.final.probs], accuracy: at(outputs[view.final.accuracy], 0) }
+		{ layer: null, name: 'Out', probs: outputs[structure.final.probs], accuracy: at(outputs[structure.final.accuracy], 0) }
 	]);
 
 	const segments = (probs: (typeof columns)[number]['probs']) => {
@@ -42,7 +44,7 @@
 	function describe(column: (typeof columns)[number]) {
 		return [
 			`${column.layer === null ? 'Final decoder' : `Probe of layer ${column.layer}`}, ${rowLabel}`,
-			...classes.map((name, k) => `${name}: ${(100 * at(column.probs, row, 0, k)).toFixed(1)}%`),
+			...(train ? [TRAIN_ROW_NOTE] : classes.map((name, k) => `${name}: ${(100 * at(column.probs, row, 0, k)).toFixed(1)}%`)),
 			`test accuracy: ${pct(column.accuracy)}`
 		];
 	}
@@ -52,8 +54,9 @@
 	<div class="caption" data-testid="accuracy-caption">
 		<strong>Logit lens</strong>
 		<span>
-			{rowLabel[0].toUpperCase() + rowLabel.slice(1)}{label >= 0 ? ` (true class: ${classes[label]})` : ''}: what
-			each layer's probe predicts. Click a column to show that layer.
+			{rowLabel[0].toUpperCase() + rowLabel.slice(1)}{label >= 0 ? ` (true class: ${classes[label]})` : ''}:
+			{train ? 'its label is part of the input, so the probes make no prediction for it. Pin a test row to see one.'
+				: "what each layer's probe predicts."} Click a column to show that layer.
 		</span>
 	</div>
 	<div class="row">
@@ -70,10 +73,14 @@
 					onpointerleave={() => tooltip.hide()}
 				>
 					<svg viewBox="0 0 16 {H}" width="16" height={H} aria-hidden="true">
-						{#each segments(column.probs) as s}
-							<rect x="0" y={s.y} width="16" height={Math.max(s.h - 1, 0)} rx="2"
-								fill={classColor(s.k, theme.dark)} />
-						{/each}
+						{#if train}
+							<rect class="train" x="0.5" y="0.5" width="15" height={H - 1} rx="2" />
+						{:else}
+							{#each segments(column.probs) as s}
+								<rect x="0" y={s.y} width="16" height={Math.max(s.h - 1, 0)} rx="2"
+									fill={classColor(s.k, theme.dark)} />
+							{/each}
+						{/if}
 					</svg>
 					<span class="name">{column.name}</span>
 					<span class="acc">{pct(column.accuracy)}</span>
@@ -140,6 +147,11 @@
 	}
 	.column:focus-visible {
 		outline: 2px solid var(--accent);
+	}
+	.train {
+		fill: var(--band-hover);
+		stroke: var(--axis);
+		stroke-dasharray: 3 2;
 	}
 	.name {
 		font-weight: 600;

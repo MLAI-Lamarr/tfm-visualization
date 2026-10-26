@@ -1,6 +1,21 @@
-/** Shapes of the files scripts/publish_web.py writes to static/data/ (see tfm_viz/view.py). */
+/**
+ * Shapes of the files scripts/publish_web.py writes to static/data/. The manifest's `structure`
+ * says what the graph computes (see tfm_viz/structure.py); how it is shown is decided here, in
+ * renderers/index.ts (kind -> renderer) and view.ts (section role -> presentation).
+ * tests/test_structure.py checks that Kind, SectionRole and InputBinding match the Python side.
+ */
 
-export type Renderer = 'RowMatrix' | 'FeatureMask' | 'HeadMatrix' | 'AttentionMatrix' | 'ClassProbs';
+/** What an output tensor is: its axes and meaning */
+export type Kind =
+	| 'row_vectors' // (rows, batch, dim)
+	| 'feature_mask' // (batch, features) bool
+	| 'head_vectors' // (batch, heads, rows, dim)
+	| 'attention_scores' // (batch, heads, rows, rows), before the softmax
+	| 'attention_probs' // (batch, heads, rows, rows), rows sum to 1
+	| 'class_probs'; // (rows, batch, classes)
+/** What a section of the forward pass does */
+export type SectionRole = 'preprocessing' | 'embedding' | 'layer' | 'prediction';
+/** What a graph input means, i.e. how the UI fills it */
 export type InputBinding = 'features' | 'labels' | 'train_size' | 'num_classes' | 'default_layer_weights';
 
 export interface Stage {
@@ -8,24 +23,25 @@ export interface Stage {
 	title: string;
 	/** ONNX output name; "{layer}" is replaced by the layer index in per-layer sections */
 	output: string;
-	renderer: Renderer;
+	kind: Kind;
 	formula: string;
-	/** sub-heading; consecutive stages with the same part are grouped */
+	/** sub-block of the forward pass (e.g. Attention, MLP); consecutive stages with the same part belong together */
 	part?: string;
 	/** skip connection into this stage from an earlier stage id of the section, or "input" */
 	residual?: { from: string };
-	/** sub-steps shown left to right when the stage is opened */
+	/** the steps that compute this stage, in order */
 	breakdown?: Stage[];
 }
 
 export interface Section {
 	id: string;
 	title: string;
+	role: SectionRole;
 	per_layer: boolean;
 	stages: Stage[];
 }
 
-export interface View {
+export interface Structure {
 	inputs: Record<string, InputBinding>;
 	limits: { max_features: number; max_classes: number };
 	layers: { count: number; heads: number; accuracy: string; probs: string };
@@ -44,7 +60,7 @@ export interface Manifest {
 	inputs: TensorInfo[];
 	outputs: TensorInfo[];
 	default_layer_weights: number[][];
-	view: View;
+	structure: Structure;
 	chunks: string[];
 	onnx_bytes: number;
 	onnx_sha256: string;

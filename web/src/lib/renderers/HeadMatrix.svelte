@@ -20,5 +20,5 @@
 		focus={focusMarks(ctx)} onpick={ctx.pick} {label} {describe} />
 	<ColorLegend kind="diverging" {domain} />
 {:else}
-	<RowStrips {view} kind="diverging" {domain} width={stripWidth(view.cols)} {describe} {label} {...stripProps(ctx)} />
+	<RowStrips {view} kind="diverging" {domain} width={stripWidth(view.cols, ctx)} {describe} {label} {...stripProps(ctx)} />
 {/if}

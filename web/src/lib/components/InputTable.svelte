@@ -16,7 +16,7 @@
 	const hidden = $derived(dataset.feature_names.length - 1);
 	const columns = $derived(features.length + (hidden > 0 ? 1 : 0) + 4);
 	// Predictions only while they belong to the shown input
-	const pred = $derived(app.stale ? undefined : app.result?.outputs[app.manifest!.view.final.pred]);
+	const pred = $derived(app.stale ? undefined : app.result?.outputs[app.manifest!.structure.final.pred]);
 	const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 4, useGrouping: false });
 	const format = (v: number) => (Number.isNaN(v) ? '–' : number.format(v));
 
@@ -151,15 +151,15 @@
 		text-align: left;
 		font-weight: 500;
 		color: var(--muted);
-		padding: 2px 6px;
-		max-width: 72px;
+		padding: 2px 4px;
+		max-width: 64px;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 	td {
 		height: var(--row-h);
-		padding: 0 6px;
+		padding: 0 4px;
 		white-space: nowrap;
 	}
 	.num {

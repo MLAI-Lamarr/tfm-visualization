@@ -14,7 +14,7 @@ from tfm_viz import WEIGHTS_DIR
 from tfm_viz.data import sample_task
 from tfm_viz.exporters.base import ExportSpec, HookCapture
 from tfm_viz.exporters.readout import READOUT_SUFFIXES, readout
-from tfm_viz.view import SECTION_INPUT, add_norm_breakdown, stage
+from tfm_viz.structure import SECTION_INPUT, add_norm_breakdown, stage
 
 CHECKPOINT = WEIGHTS_DIR / "tabpfn_v1" / CHECKPOINT_NAME
 NUM_LAYERS = 12
@@ -117,8 +117,8 @@ def sample_inputs(rows: int = 60, train_size: int = 50, batch: int = 1, seed: in
     }
 
 
-def view(num_heads: int, max_features: int, max_classes: int) -> dict:
-    """The view spec (see tfm_viz/view.py): the stages of the forward pass, in order."""
+def structure(num_heads: int, max_features: int, max_classes: int) -> dict:
+    """The structure spec (see tfm_viz/structure.py): the stages of the forward pass, in order."""
     return {
         "inputs": {"x": "features", "y": "labels", "train_size": "train_size",
                    "num_classes": "num_classes", "layer_weights": "default_layer_weights"},
@@ -127,44 +127,44 @@ def view(num_heads: int, max_features: int, max_classes: int) -> dict:
                    "accuracy": "layer_{layer}_probe_accuracy", "probs": "layer_{layer}_probe_probs"},
         "final": {"probs": "final_probs", "pred": "final_pred", "accuracy": "final_accuracy"},
         "sections": [
-            {"id": "preprocess", "title": "Preprocessing", "per_layer": False, "stages": [
-                stage("normalized", "Normalize", "preprocess_normalized", "RowMatrix",
+            {"id": "preprocess", "title": "Preprocessing", "role": "preprocessing", "per_layer": False, "stages": [
+                stage("normalized", "Normalize", "preprocess_normalized", "row_vectors",
                       "(x − mean_train) / std_train"),
-                stage("used_features", "Drop constant features", "preprocess_used_features", "FeatureMask",
+                stage("used_features", "Drop constant features", "preprocess_used_features", "feature_mask",
                       "keep if min_train ≠ max_train"),
-                stage("outliers_removed", "Soft-clip outliers", "preprocess_outliers_removed", "RowMatrix",
+                stage("outliers_removed", "Soft-clip outliers", "preprocess_outliers_removed", "row_vectors",
                       "clip beyond mean ± 4·std of the train inliers"),
-                stage("model_input", "Model input", "preprocess_output", "RowMatrix",
+                stage("model_input", "Model input", "preprocess_output", "row_vectors",
                       "x · 100 / #used, zero-padded to 100"),
             ]},
-            {"id": "embedding", "title": "Embedding", "per_layer": False, "stages": [
-                stage("embedding", "Embedding", "embedding", "RowMatrix", "x · W_x + y · W_y (train rows only)"),
+            {"id": "embedding", "title": "Embedding", "role": "embedding", "per_layer": False, "stages": [
+                stage("embedding", "Embedding", "embedding", "row_vectors", "x · W_x + y · W_y (train rows only)"),
             ]},
-            {"id": "layer", "title": "Layer", "per_layer": True, "stages": [
-                stage("q", "Query", "layer_{layer}_attn_q", "HeadMatrix", "Q = x · W_Q", part="Attention"),
-                stage("k", "Key", "layer_{layer}_attn_k", "HeadMatrix", "K = x · W_K", part="Attention"),
-                stage("v", "Value", "layer_{layer}_attn_v", "HeadMatrix", "V = x · W_V", part="Attention"),
-                stage("scores", "Scores", "layer_{layer}_attn_scores", "AttentionMatrix", "Q · Kᵀ / √d",
+            {"id": "layer", "title": "Layer", "role": "layer", "per_layer": True, "stages": [
+                stage("q", "Query", "layer_{layer}_attn_q", "head_vectors", "Q = x · W_Q", part="Attention"),
+                stage("k", "Key", "layer_{layer}_attn_k", "head_vectors", "K = x · W_K", part="Attention"),
+                stage("v", "Value", "layer_{layer}_attn_v", "head_vectors", "V = x · W_V", part="Attention"),
+                stage("scores", "Scores", "layer_{layer}_attn_scores", "attention_scores", "Q · Kᵀ / √d",
                       part="Attention"),
-                stage("probs", "Attention", "layer_{layer}_attn_probs", "AttentionMatrix",
+                stage("probs", "Attention", "layer_{layer}_attn_probs", "attention_probs",
                       "softmax over the train-row keys", part="Attention"),
-                stage("context", "Context", "layer_{layer}_attn_context", "HeadMatrix", "P · V", part="Attention"),
-                stage("attn_out", "Attention output", "layer_{layer}_attn_out", "RowMatrix",
+                stage("context", "Context", "layer_{layer}_attn_context", "head_vectors", "P · V", part="Attention"),
+                stage("attn_out", "Attention output", "layer_{layer}_attn_out", "row_vectors",
                       "concat(heads) · W_O", part="Attention"),
-                stage("post_attn", "Add & norm", "layer_{layer}_post_attn", "RowMatrix",
+                stage("post_attn", "Add & norm", "layer_{layer}_post_attn", "row_vectors",
                       "h = LayerNorm(x + w · attn)", part="Attention", residual_from=SECTION_INPUT,
                       breakdown=add_norm_breakdown(("layer_{layer}_input", "Layer input"),
                                                    ("layer_{layer}_attn_out", "Attention output"),
                                                    "layer_{layer}_attn", "layer_{layer}_post_attn")),
-                stage("mlp_out", "MLP", "layer_{layer}_mlp_out", "RowMatrix", "GELU(h · W_1) · W_2", part="MLP"),
-                stage("output", "Add & norm", "layer_{layer}_output", "RowMatrix",
+                stage("mlp_out", "MLP", "layer_{layer}_mlp_out", "row_vectors", "GELU(h · W_1) · W_2", part="MLP"),
+                stage("output", "Add & norm", "layer_{layer}_output", "row_vectors",
                       "LayerNorm(h + w · mlp)", part="MLP", residual_from="post_attn",
                       breakdown=add_norm_breakdown(("layer_{layer}_post_attn", "h"),
                                                    ("layer_{layer}_mlp_out", "MLP output"),
                                                    "layer_{layer}_mlp", "layer_{layer}_output")),
             ]},
-            {"id": "final", "title": "Prediction", "per_layer": False, "stages": [
-                stage("final", "Prediction", "final_probs", "ClassProbs", "softmax(decoder(output) / 0.8)"),
+            {"id": "final", "title": "Prediction", "role": "prediction", "per_layer": False, "stages": [
+                stage("final", "Prediction", "final_probs", "class_probs", "softmax(decoder(output) / 0.8)"),
             ]},
         ],
     }
@@ -215,7 +215,7 @@ def build() -> ExportSpec:
             "layer_hooks": list(LAYER_HOOKS),
             "probe_layers": list(PROBE_LAYERS),
             "softmax_temperature": SOFTMAX_TEMPERATURE,
-            "view": view(config["nhead"], config["num_features"], config["max_num_classes"]),
+            "structure": structure(config["nhead"], config["num_features"], config["max_num_classes"]),
             "notes": {
                 "x": "(rows, batch, features) raw features, train rows first, at most num_features "
                      "features (extra ones are dropped); NaN = missing",

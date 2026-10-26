@@ -1,22 +1,23 @@
 <script lang="ts">
-	// (rows, batch, classes): one 100%-stacked bar per row, classes in fixed color order.
+	// (rows, batch, classes): one 100%-stacked bar per row, classes in fixed color order. Train
+	// rows get a gray placeholder: their label is part of the input, so the output is no prediction.
 	import { blocks, LAYOUT } from '#lib/layout.ts';
 	import { rowMatrix } from '#lib/tensor.ts';
 	import ClassLegend from '#lib/viz/ClassLegend.svelte';
 	import { classColor } from '#lib/viz/colors.ts';
 	import { theme } from '#lib/viz/theme.svelte.ts';
 	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
-	import { focusMarks, rowName, type RendererProps } from './props.ts';
+	import { focusMarks, rowName, TRAIN_ROW_NOTE, type RendererProps } from './props.ts';
 
 	let { tensor, ctx }: RendererProps = $props();
 
-	const FLOW_WIDTH = 64;
+	const FLOW_WIDTH = 50;
 	const view = $derived(rowMatrix(tensor));
 	const classes = $derived(ctx.classNames.length);
-	const describe = (r: number) => [
-		rowName(r, ctx),
-		...ctx.classNames.map((name, k) => `${name}: ${(100 * view.get(r, k)).toFixed(1)}%`)
-	];
+	const describe = (r: number) =>
+		r < ctx.trainSize
+			? [rowName(r, ctx), TRAIN_ROW_NOTE]
+			: [rowName(r, ctx), ...ctx.classNames.map((name, k) => `${name}: ${(100 * view.get(r, k)).toFixed(1)}%`)];
 	const rowList = (from: number, to: number) =>
 		Array.from({ length: Math.min(to, view.rows) - from }, (_, i) => from + i);
 	const largeHeight = $derived(Math.min(560, Math.max(240, view.rows * 8)));
@@ -39,9 +40,13 @@
 		}}
 		onclick={() => ctx.pick(r)}
 	>
-		{#each { length: classes } as _, k}
-			<span style:flex-grow={view.get(r, k)} style:background={classColor(k, theme.dark)}></span>
-		{/each}
+		{#if r < ctx.trainSize}
+			<span class="train" style:flex-grow="1"></span>
+		{:else}
+			{#each { length: classes } as _, k}
+				<span style:flex-grow={view.get(r, k)} style:background={classColor(k, theme.dark)}></span>
+			{/each}
+		{/if}
 	</button>
 {/snippet}
 
@@ -55,7 +60,7 @@
 	</div>
 	<ClassLegend names={ctx.classNames} />
 {:else}
-	<div class="flow" style:width="{FLOW_WIDTH}px">
+	<div class="flow" style:width="{FLOW_WIDTH * ctx.scale}px">
 		{#each blocks(ctx.lines) as b}
 			{#if b.kind === 'space'}
 				<div style:height="{b.height}px"></div>
@@ -88,6 +93,10 @@
 		flex-basis: 0;
 		min-width: 0;
 		border-radius: 1px;
+	}
+	.bar .train {
+		background: var(--band-hover);
+		border: 1px dashed var(--axis);
 	}
 	.bar.pinned {
 		outline: 1px solid var(--text);

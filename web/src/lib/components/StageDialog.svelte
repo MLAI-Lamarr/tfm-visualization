@@ -1,17 +1,21 @@
 <script lang="ts">
-	// The enlarged view of one stage: the same renderer with room for every row and column.
+	// The enlarged view of one stage: the same renderer with room for every row and column. A stage
+	// with a breakdown shows its sub-steps instead, left to right, as wide row-aligned columns over
+	// the rows listed in the flow.
 	import { PER_HEAD, RENDERERS } from '#lib/renderers/index.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
+	import { lineHeight } from '#lib/layout.ts';
 	import { fill } from '#lib/tensor.ts';
 	import { renderContext } from './context.ts';
 
 	let { app }: { app: App } = $props();
 
 	let dialog: HTMLDialogElement;
-	const view = $derived(app.manifest!.view);
-	const section = $derived(view.sections.find((s) => s.id === app.expanded?.section));
+	const structure = $derived(app.manifest!.structure);
+	const section = $derived(structure.sections.find((s) => s.id === app.expanded?.section));
 	const stage = $derived(section?.stages.find((s) => s.id === app.expanded?.stage));
-	const heads = $derived(view.layers.heads);
+	const heads = $derived(structure.layers.heads);
+	const BREAKDOWN_SCALE = 2.5;
 
 	$effect(() => {
 		if (stage && !dialog.open) dialog.showModal();
@@ -21,7 +25,7 @@
 
 <dialog bind:this={dialog} onclose={() => (app.expanded = null)} aria-labelledby="stage-dialog-title">
 	{#if stage && section && app.result}
-		{@const Renderer = RENDERERS[stage.renderer]}
+		{@const Renderer = RENDERERS[stage.kind]}
 		<header>
 			<div>
 				<h2 id="stage-dialog-title">
@@ -29,7 +33,7 @@
 				</h2>
 				{#if stage.formula}<div class="formula">{stage.formula}</div>{/if}
 			</div>
-			{#if PER_HEAD.has(stage.renderer)}
+			{#if PER_HEAD.has(stage.kind)}
 				<div class="pager">
 					<button aria-label="Previous head" disabled={app.head === 0} onclick={() => (app.head -= 1)}>‹</button>
 					<span>Head {app.head} / {heads - 1}</span>
@@ -38,13 +42,42 @@
 			{/if}
 			<button class="close" aria-label="Close" onclick={() => dialog.close()}>✕</button>
 		</header>
-		<p class="hint">
-			Hover a cell for its value. Click a row to pin it (▸ marks the pinned row); the line marks the split
-			between train rows (above / left) and test rows.
-		</p>
-		<div class="body">
-			<Renderer tensor={app.result.outputs[fill(stage.output, app.layer)]} {stage} ctx={renderContext(app, true)} />
-		</div>
+		{#if stage.breakdown}
+			<p class="hint">
+				Each step for the rows listed in the flow (expand rows in the table to see more). Hover a value; click a
+				row to pin it.
+			</p>
+			<div class="breakdown" data-testid="breakdown">
+				<div class="labels" aria-hidden="true">
+					{#each app.rowLines as line}
+						<div style:height="{lineHeight(line)}px" class:border={line.kind === 'border'}
+							class:pinned={line.kind === 'row' && line.row === app.focus}>
+							{line.kind === 'row' ? line.row : line.kind === 'gap' ? '⋯' : ''}
+						</div>
+					{/each}
+				</div>
+				{#each stage.breakdown as sub, i (sub.id)}
+					{#if i > 0}<span class="op" aria-hidden="true">→</span>{/if}
+					{@const SubRenderer = RENDERERS[sub.kind]}
+					<div class="step" data-step={sub.id}>
+						<div class="step-head">
+							<div class="step-title">{sub.title}</div>
+							<div class="formula">{sub.formula}</div>
+						</div>
+						<SubRenderer tensor={app.result.outputs[fill(sub.output, app.layer)]} stage={sub}
+							ctx={renderContext(app, false, BREAKDOWN_SCALE)} />
+					</div>
+				{/each}
+			</div>
+		{:else}
+			<p class="hint">
+				Hover a cell for its value. Click a row to pin it (▸ marks the pinned row); the line marks the split
+				between train rows (above / left) and test rows.
+			</p>
+			<div class="body">
+				<Renderer tensor={app.result.outputs[fill(stage.output, app.layer)]} {stage} ctx={renderContext(app, true)} />
+			</div>
+		{/if}
 	{/if}
 </dialog>
 
@@ -98,5 +131,49 @@
 	.body {
 		display: grid;
 		gap: 6px;
+	}
+	.breakdown {
+		display: flex;
+		align-items: flex-start;
+		gap: 8px;
+		overflow-x: auto;
+		padding-bottom: 4px;
+	}
+	.labels {
+		margin-top: 40px;
+		font-size: 11px;
+		color: var(--muted);
+		font-variant-numeric: tabular-nums;
+		text-align: right;
+		min-width: 20px;
+	}
+	.labels > div {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+	}
+	.labels .border {
+		background: linear-gradient(var(--accent), var(--accent)) center / 100% 2px no-repeat;
+	}
+	.labels .pinned {
+		color: var(--text);
+		font-weight: 600;
+	}
+	.step-head {
+		height: 40px;
+	}
+	.step-title {
+		font-size: 12px;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	.step .formula {
+		font-size: 11px;
+		white-space: nowrap;
+	}
+	.op {
+		color: var(--muted);
+		margin-top: 40px;
+		align-self: center;
 	}
 </style>

@@ -2,7 +2,7 @@ import type { RenderContext } from '#lib/renderers/props.ts';
 import type { App } from '#lib/state/app.svelte.ts';
 
 /** The render context for the latest result. */
-export function renderContext(app: App, large: boolean): RenderContext {
+export function renderContext(app: App, large: boolean, scale = 1): RenderContext {
 	return {
 		trainSize: app.result!.trainSize,
 		classNames: app.dataset!.class_names,
@@ -13,6 +13,7 @@ export function renderContext(app: App, large: boolean): RenderContext {
 		lines: app.rowLines,
 		pick: (row) => app.pick(row),
 		setHover: (row) => (app.hover = row),
-		large
+		large,
+		scale
 	};
 }

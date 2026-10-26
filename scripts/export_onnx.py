@@ -11,7 +11,7 @@ import torch
 
 from tfm_viz import EXPORTS_DIR
 from tfm_viz.exporters import REGISTRY
-from tfm_viz.view import validate_view
+from tfm_viz.structure import validate_structure
 
 OPSET = 17
 
@@ -41,10 +41,10 @@ def main() -> None:
         return {"name": name, "dtype": str(array.dtype), "sample_shape": list(array.shape)}
 
     sample_inputs = {k: v.numpy() for k, v in spec.sample_inputs.items()}
-    if "view" in spec.metadata:
+    if "structure" in spec.metadata:
         ranks = {name: a.ndim for name, a in zip(spec.output_names, torch_outputs)}
-        if errors := validate_view(spec.metadata["view"], spec.input_names, ranks):
-            raise SystemExit("invalid view spec:\n  " + "\n  ".join(errors))
+        if errors := validate_structure(spec.metadata["structure"], spec.input_names, ranks):
+            raise SystemExit("invalid structure spec:\n  " + "\n  ".join(errors))
     manifest = {
         "model": spec.name,
         "onnx": onnx_path.name,

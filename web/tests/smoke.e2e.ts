@@ -21,21 +21,36 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await page.goto('/');
 	let version = await waitForResult(page);
 	expect(await page.evaluate(() => crossOriginIsolated)).toBe(true); // multi-threaded onnxruntime
-	// one flow column per view-spec stage, with one layer and one head shown
+	// one flow column per structure stage, with one layer and one head shown; Preprocessing starts
+	// collapsed to its output
+	await expect(page.locator('.stage')).toHaveCount(13);
+	await page.getByRole('button', { name: 'Expand Preprocessing' }).click();
 	await expect(page.locator('.stage')).toHaveCount(16);
 	await expect(page.locator('[data-section]')).toHaveCount(4);
-	await expect(page.locator('[data-part]')).toHaveCount(5); // preprocessing, embedding, attention, MLP, prediction
+	// preprocessing, embedding, attention, MLP, prediction, logit lens
+	await expect(page.locator('[data-part]')).toHaveCount(6);
 	await expect(page.locator('.arc')).toHaveCount(2); // residual arcs into both add & norm columns
+	await page.getByRole('button', { name: 'Collapse Layer' }).click();
+	await expect(page.locator('[data-section="layer"] .stage')).toHaveCount(1);
+	await expect(page.locator('.arc')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Expand Layer' }).click();
+	await expect(page.locator('[data-section="layer"] .stage')).toHaveCount(10);
+	await expect(page.getByRole('button', { name: 'Collapse Embedding' })).toHaveCount(0); // one stage: nothing to collapse
+	await page.getByRole('button', { name: 'Collapse Prediction' }).click();
+	await expect(page.locator('[data-col="logit-lens"]')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Expand Prediction' }).click();
+	await expect(page.locator('[data-col="logit-lens"]')).toHaveCount(1);
 
-	// the table: 5 rows on each side of the border, the rest collapsed
+	// the table: 10 rows on each side of the border, the rest collapsed (iris has only 10 test rows)
 	await expect(page.getByTestId('split')).toHaveText('50 train · 10 test');
-	await expect(page.locator('td.pred').filter({ hasText: /\w/ })).toHaveCount(5);
-	await page.getByRole('button', { name: /more test rows/ }).click();
 	await expect(page.locator('td.pred').filter({ hasText: /\w/ })).toHaveCount(10);
+	await expect(page.getByRole('button', { name: /more test rows/ })).toHaveCount(0);
 	await page.getByRole('button', { name: /more train rows/ }).click();
 	await expect(page.locator('tbody td.index')).toHaveCount(60);
-	await page.getByRole('button', { name: /hide 45 train rows/ }).click();
-	await page.getByRole('button', { name: /hide 5 test rows/ }).click();
+	await page.getByRole('button', { name: /hide 40 train rows/ }).click();
+	// train rows get no prediction: gray placeholders in the prediction column and the logit lens
+	await expect(page.locator('[data-col="final"] .bar .train')).toHaveCount(10);
+	await expect(page.locator('[data-col="logit-lens"] svg').nth(0).locator('rect.train')).toHaveCount(13);
 	await expect(page.locator('thead th.num')).toHaveCount(1);
 	await page.getByRole('button', { name: '… 3' }).click();
 	await expect(page.locator('thead th.num')).toHaveCount(4);
@@ -67,6 +82,21 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await page.getByRole('button', { name: 'Pin row 47' }).click(); // unpin: back to the first test row
 	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 50');
 
+	// logit lens per row: a cell pins its row and shows its layer (cells are 5 px + 1 px gap)
+	const lensRows = page.locator('[data-col="logit-lens"] svg[role="presentation"]');
+	await expect(lensRows).toHaveCount(20);
+	await lensRows.nth(12).click({ position: { x: 4 * 6 + 2, y: 10 } }); // row 52 (after rows 40-51), layer 4
+	await expect(page.getByTestId('layer')).toHaveText('Layer 4 / 11');
+	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 52');
+
+	// add & norm breakdown: every step as a row-aligned column
+	await page.locator('[data-stage="post_attn"] .title').click();
+	await expect(page.getByRole('dialog')).toContainText('Layer 4 · Add & norm');
+	await expect(page.getByTestId('breakdown').locator('[data-step]')).toHaveCount(7);
+	await expect(page.getByTestId('breakdown').locator('canvas').first()).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog')).toBeHidden();
+
 	// live mode: resampling reruns the model
 	await page.getByRole('button', { name: 'Resample' }).click();
 	await expect(page.getByTestId('sample')).toHaveText('sample 2 / 20');
@@ -86,7 +116,7 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	const box = (await split.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 	await page.mouse.down();
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 3 * 22, { steps: 6 });
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 3 * 26, { steps: 6 });
 	await page.mouse.up();
 	await expect(page.getByTestId('split')).toHaveText('52 train · 8 test');
 	await page.getByRole('button', { name: 'Run' }).click();

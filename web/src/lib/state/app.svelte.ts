@@ -7,10 +7,11 @@ import { loadDataset, loadIndex, loadManifest, modelUrl } from '#lib/data.ts';
 import { Engine } from '#lib/engine/engine.ts';
 import { buildFeeds } from '#lib/feeds.ts';
 import type { Dataset, Manifest, Tensors } from '#lib/types.ts';
+import { SECTION_VIEW } from '#lib/view.ts';
 
 const DEBOUNCE_MS = 300;
 /** Rows shown on each side of the train/test border while the rest is collapsed */
-export const BORDER_ROWS = 5;
+export const BORDER_ROWS = 10;
 
 export type Status = 'loading' | 'ready' | 'running' | 'error';
 
@@ -55,6 +56,8 @@ export class App {
 	hover = $state<number | null>(null);
 	/** the row clicked last; null = the first test row */
 	pinned = $state<number | null>(null);
+	/** sections shown as one summary column, by id */
+	collapsed = $state<Record<string, boolean>>({});
 	/** the stage shown enlarged, by section and stage id */
 	expanded = $state<{ section: string; stage: string } | null>(null);
 
@@ -109,7 +112,7 @@ export class App {
 
 	/** Why the current input can't be run, or '' */
 	get inputProblem(): string {
-		const limits = this.manifest?.view.limits;
+		const limits = this.manifest?.structure.limits;
 		const dataset = this.dataset;
 		if (!limits || !dataset) return '';
 		if (dataset.feature_names.length > limits.max_features) {
@@ -127,6 +130,7 @@ export class App {
 			const index = await loadIndex();
 			const [manifest, dataset] = await Promise.all([loadManifest(index.models[0]), loadDataset(index.datasets[0])]);
 			this.manifest = manifest;
+			this.collapsed = Object.fromEntries(manifest.structure.sections.map((s) => [s.id, SECTION_VIEW[s.role].collapsed]));
 			this.datasets = index.datasets;
 			this.setDataset(dataset);
 			this.engine = new Engine();
