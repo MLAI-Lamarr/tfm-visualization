@@ -1,0 +1,39 @@
+tfm_tabpfn_v1
+=============
+
+This package is a trimmed copy of the inference path of TabPFN v1.
+
+Modified from automl/TabPFN (tabpfn_v1 branch), https://github.com/automl/TabPFN/tree/tabpfn_v1
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+  Copyright 2022 The University of Freiburg (Noah Hollmann, Samuel Müller, Katharina Eggensperger, Frank Hutter)
+
+Changes: reduced to the branches used by the released checkpoint (post-norm, efficient
+eval masking, no style/global tokens); attention computed manually from the
+nn.MultiheadAttention weights to expose per-head maps; train/test split given as a
+tensor and applied as a mask; named nn.Identity hook points added.
+
+The per-layer residual weights (`layer_weights`) port the `task_info` logic of
+"is_one_layer_enough" (ICML 2026, "tabular logit lens"), MIT License:
+
+  MIT License
+
+  Copyright (c) 2025 Amir Balef, Lamarr Institute for Machine Learning and Artificial Intelligence
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+  
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+  
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
