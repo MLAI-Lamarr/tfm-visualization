@@ -106,7 +106,11 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await page.getByLabel('Live').uncheck();
 	const split = page.getByRole('slider', { name: 'Train/test split' });
 	await split.focus();
-	await page.keyboard.press('ArrowUp');
+	await page.keyboard.press('PageUp'); // focus stays on the border while it moves
+	await page.keyboard.press('ArrowDown');
+	await page.keyboard.press('ArrowDown');
+	await page.keyboard.press('ArrowDown');
+	await page.keyboard.press('ArrowDown');
 	await expect(page.getByTestId('split')).toHaveText('49 train · 11 test');
 	await expect(status(page)).toHaveText('Input changed');
 	await page.getByRole('button', { name: 'Run' }).click();

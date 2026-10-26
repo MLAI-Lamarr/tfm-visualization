@@ -18,7 +18,7 @@
 		title="{stage.title}{stage.formula ? `: ${stage.formula}` : ''} (click to enlarge)"
 		onclick={() => (app.expanded = { section: section.id, stage: stage.id })}
 	>
-		<span class="text">{#if stage.residual}<span class="plus" aria-hidden="true">⊕</span>{/if}{stage.title}</span>
+		<span class="text">{#if stage.kind === 'add_norm'}<span class="plus" aria-hidden="true">⊕</span>{/if}{stage.title}</span>
 	</button>
 	<Renderer {tensor} {stage} ctx={renderContext(app, false)} />
 </div>

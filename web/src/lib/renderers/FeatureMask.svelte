@@ -1,8 +1,10 @@
 <script lang="ts">
-	// (batch, features) bool: which features the model keeps. Not per row, so in the flow it is a
-	// top-aligned column of marks.
+	// (batch, features) bool: which features the model keeps. Not per row, so in the flow each
+	// feature is one stripe over all rows: kept = tinted, dropped = hatched red.
+	import { linesHeight } from '#lib/layout.ts';
 	import { batchRow } from '#lib/tensor.ts';
-	import type { RendererProps } from './props.ts';
+	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
+	import { stripWidth, type RendererProps } from './props.ts';
 
 	let { tensor, ctx }: RendererProps = $props();
 
@@ -21,27 +23,37 @@
 	{/each}
 </ul>
 {:else}
-	<!-- not per row: one mark per feature, top-aligned -->
-	<div class="marks">
+	<!-- one value per feature, not per row: a stripe per feature over all rows, as wide as the
+	     feature columns of the neighbouring per-feature stages -->
+	<div class="stripes" style:height="{linesHeight(ctx.lines)}px" style:width="{stripWidth(view.cols, ctx)}px">
 		{#each { length: view.cols } as _, c}
 			{@const kept = view.get(0, c) !== 0}
-			<span class:dropped={!kept} title="{ctx.featureNames[c] ?? `feature ${c}`}: {kept ? 'kept' : 'dropped (constant on train rows)'}">{kept ? '✓' : '✕'}</span>
+			{@const lines = [ctx.featureNames[c] ?? `feature ${c}`, kept ? 'kept' : 'dropped: constant on the train rows']}
+			<span
+				class="stripe"
+				class:dropped={!kept}
+				role="img"
+				aria-label={lines.join(': ')}
+				onpointermove={(e) => tooltip.show(e, lines)}
+				onpointerleave={() => tooltip.hide()}
+			></span>
 		{/each}
 	</div>
 {/if}
 
 <style>
-	.marks {
+	.stripes {
 		display: flex;
-		flex-direction: column;
-		width: 24px;
-		font-size: 11px;
-		line-height: var(--row-h);
-		color: var(--good);
-		text-align: center;
+		gap: 1px;
 	}
-	.marks .dropped {
-		color: var(--danger);
+	.stripe {
+		flex: 1;
+		border-radius: 2px;
+		background: color-mix(in srgb, var(--good) 22%, transparent);
+	}
+	.stripe.dropped {
+		background: repeating-linear-gradient(135deg, var(--danger) 0 2px, transparent 2px 5px);
+		opacity: 0.8;
 	}
 	ul {
 		list-style: none;

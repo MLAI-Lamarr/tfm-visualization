@@ -54,7 +54,7 @@
 	const arcs = $derived(
 		(collapsed ? [] : section.stages).flatMap((stage) => {
 			const target = columns[stage.id];
-			const from = stage.residual?.from;
+			const from = stage.kind === 'add_norm' ? stage.inputs?.x : undefined;
 			if (!target || !from) return [];
 			const source = from === 'input' ? { x: -8, width: 0 } : columns[from];
 			if (!source) return [];

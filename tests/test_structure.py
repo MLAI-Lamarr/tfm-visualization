@@ -1,6 +1,6 @@
 """Contract between the exporters and the web frontend: every model's structure spec only names
 graph inputs and outputs that exist, with the rank its kind has, and the frontend knows the same
-kinds, section roles and input bindings (web/src/lib/types.ts; the TypeScript compiler then
+kinds, input slots, section roles and input bindings (web/src/lib/types.ts; the TypeScript compiler then
 checks that every kind has a renderer and every role a presentation)."""
 import re
 
@@ -32,8 +32,8 @@ def test_structure_matches_graph(model):
     assert validate_structure(spec.metadata["structure"], spec.input_names, ranks) == []
 
 
-@pytest.mark.parametrize("name, values", [("Kind", KINDS), ("SectionRole", SECTION_ROLES),
-                                          ("InputBinding", INPUT_BINDINGS)])
+@pytest.mark.parametrize("name, values", [("Kind", KINDS), ("Slot", {s for _, slots in KINDS.values() for s in slots}),
+                                          ("SectionRole", SECTION_ROLES), ("InputBinding", INPUT_BINDINGS)])
 def test_frontend_knows_vocabulary(name, values):
     assert ts_union(name) == set(values)
 
@@ -50,7 +50,7 @@ def test_preset(name):
 
 
 def test_validate_structure_rejects_bad_stages():
-    s = stage("b", "B", "out", "row_vectors", residual_from="later",
+    s = stage("b", "B", "out", "add_norm", inputs={"x": "later", "skip": "input"},
               breakdown=[stage("x", "X", "missing", "row_vectors"), stage("y", "Y", "out", "head_vectors")])
     structure = {"inputs": {}, "layers": {"count": 1, "heads": 1, "accuracy": "acc", "probs": "out"},
                  "final": {"probs": "out", "pred": "acc", "accuracy": "acc"},
@@ -58,6 +58,8 @@ def test_validate_structure_rejects_bad_stages():
                                "stages": [s, stage("later", "L", "out", "row_vectors")]}]}
     errors = validate_structure(structure, [], {"out": 3, "acc": 1})
     assert any("unknown role 'decoration'" in e for e in errors)
-    assert any("residual from 'later'" in e for e in errors)
+    assert any("input x = 'later' is not an earlier stage" in e for e in errors)
+    assert any("no input slot 'skip'" in e for e in errors)
+    assert any("input slot 'sublayer' is empty" in e for e in errors)
     assert any("'missing' is not a graph output" in e for e in errors)
     assert any("'out' has rank 3, kind 'head_vectors' needs 4" in e for e in errors)

@@ -6,6 +6,7 @@
 	// Click a row's index to pin it.
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { at } from '#lib/tensor.ts';
+	import { tick } from 'svelte';
 	import { classColor } from '#lib/viz/colors.ts';
 	import { theme } from '#lib/viz/theme.svelte.ts';
 
@@ -35,10 +36,13 @@
 
 	const STEPS: Record<string, number> = { ArrowUp: -1, ArrowDown: 1, PageUp: -5, PageDown: 5 };
 
-	function key(e: KeyboardEvent) {
+	async function key(e: KeyboardEvent) {
 		if (e.key in STEPS) {
 			e.preventDefault();
 			app.setTrainSize(app.trainSize + STEPS[e.key]);
+			// the border row moves in the DOM as the split changes, which drops focus
+			await tick();
+			document.querySelector<HTMLElement>('[data-split-handle]')?.focus();
 		}
 	}
 
@@ -84,6 +88,7 @@
 						<td colspan={columns}>
 							<div
 								class="handle"
+								data-split-handle
 								role="slider"
 								tabindex="0"
 								aria-orientation="vertical"

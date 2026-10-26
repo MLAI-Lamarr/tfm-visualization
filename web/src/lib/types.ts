@@ -2,17 +2,24 @@
  * Shapes of the files scripts/publish_web.py writes to static/data/. The manifest's `structure`
  * says what the graph computes (see tfm_viz/structure.py); how it is shown is decided here, in
  * renderers/index.ts (kind -> renderer) and view.ts (section role -> presentation).
- * tests/test_structure.py checks that Kind, SectionRole and InputBinding match the Python side.
+ * tests/test_structure.py checks that Kind, Slot, SectionRole and InputBinding match the Python side.
  */
 
-/** What an output tensor is: its axes and meaning */
+/** What an output tensor is (shape kinds) or how it was computed (operation kinds) */
 export type Kind =
 	| 'row_vectors' // (rows, batch, dim)
 	| 'feature_mask' // (batch, features) bool
 	| 'head_vectors' // (batch, heads, rows, dim)
-	| 'attention_scores' // (batch, heads, rows, rows), before the softmax
-	| 'attention_probs' // (batch, heads, rows, rows), rows sum to 1
-	| 'class_probs'; // (rows, batch, classes)
+	| 'class_probs' // (rows, batch, classes)
+	| 'query' // (batch, heads, rows, dim)
+	| 'key'
+	| 'value'
+	| 'attention_scores' // (batch, heads, rows, rows) {query, key}, before the softmax
+	| 'attention_probs' // (batch, heads, rows, rows) {scores}, rows sum to 1
+	| 'attention_context' // (batch, heads, rows, dim) {probs, value}
+	| 'add_norm'; // (rows, batch, dim) {x, sublayer}; x is the residual
+/** Input slots of the kinds: shape kinds and query / key / value take `from` */
+export type Slot = 'from' | 'query' | 'key' | 'scores' | 'probs' | 'value' | 'x' | 'sublayer';
 /** What a section of the forward pass does */
 export type SectionRole = 'preprocessing' | 'embedding' | 'layer' | 'prediction';
 /** What a graph input means, i.e. how the UI fills it */
@@ -25,10 +32,10 @@ export interface Stage {
 	output: string;
 	kind: Kind;
 	formula: string;
+	/** what the stage is computed from: an earlier stage id of the section, or "input" */
+	inputs?: Partial<Record<Slot, string>>;
 	/** sub-block of the forward pass (e.g. Attention, MLP); consecutive stages with the same part belong together */
 	part?: string;
-	/** skip connection into this stage from an earlier stage id of the section, or "input" */
-	residual?: { from: string };
 	/** the steps that compute this stage, in order */
 	breakdown?: Stage[];
 }

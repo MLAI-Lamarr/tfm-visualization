@@ -12,10 +12,23 @@ export const RENDERERS: Record<Kind, Component<RendererProps>> = {
 	row_vectors: RowMatrix,
 	feature_mask: FeatureMask,
 	head_vectors: HeadMatrix,
+	class_probs: ClassProbs,
+	query: HeadMatrix,
+	key: HeadMatrix,
+	value: HeadMatrix,
 	attention_scores: AttentionMatrix,
 	attention_probs: AttentionMatrix,
-	class_probs: ClassProbs
+	attention_context: HeadMatrix,
+	add_norm: RowMatrix
 };
 
 /** Kinds with a heads axis, shown one head at a time; consecutive stages of these kinds share the head pager. */
-export const PER_HEAD = new Set<Kind>(['head_vectors', 'attention_scores', 'attention_probs']);
+export const PER_HEAD = new Set<Kind>([
+	'head_vectors',
+	'query',
+	'key',
+	'value',
+	'attention_scores',
+	'attention_probs',
+	'attention_context'
+]);
