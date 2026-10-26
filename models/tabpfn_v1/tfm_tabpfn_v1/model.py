@@ -10,8 +10,10 @@ normalization, positional encoders.
 Module and parameter names match the original, so the checkpoint loads with strict=True.
 Intermediates are exposed through named nn.Identity hook points:
     embedding
-    transformer_encoder.layers.N.{attn_q, attn_k, attn_v, attn_scores, attn_probs, attn_context,
-                                  attn_out, post_attn, mlp_out, output}
+    transformer_encoder.layers.N.{input, attn_q, attn_k, attn_v, attn_scores, attn_probs, attn_context,
+                                  attn_out, attn_residual, attn_norm_mean, attn_norm_std, attn_normalized,
+                                  post_attn, mlp_out, mlp_residual, mlp_norm_mean, mlp_norm_std,
+                                  mlp_normalized, output}
 """
 import math
 
@@ -31,7 +33,9 @@ def train_row_mask(rows: int, train_size: Tensor, device) -> Tensor:
 class TransformerEncoderLayer(nn.Module):
     """Post-norm encoder layer:
         a = attn(x);  h = norm1(x + w_attn * a);  m = mlp(h);  out = norm2(h + w_ffn * m)
-    with w chosen per row (train rows: *_on_support, test rows: *_on_query).
+    with w chosen per row (train rows: *_on_support, test rows: *_on_query). The LayerNorms'
+    mean, std and normalized values are hook points too; they are computed next to the norm,
+    which itself stays the original op.
     """
 
     def __init__(self, d_model: int, nhead: int, dim_feedforward: int, layer_norm_eps: float = 1e-5):
@@ -44,6 +48,7 @@ class TransformerEncoderLayer(nn.Module):
         self.norm1 = nn.LayerNorm(d_model, eps=layer_norm_eps)
         self.norm2 = nn.LayerNorm(d_model, eps=layer_norm_eps)
 
+        self.input = nn.Identity()  # (rows, batch, d) the layer's input
         self.attn_q = nn.Identity()  # (batch, heads, rows, head_dim)
         self.attn_k = nn.Identity()  # (batch, heads, rows, head_dim)
         self.attn_v = nn.Identity()  # (batch, heads, rows, head_dim)
@@ -51,8 +56,16 @@ class TransformerEncoderLayer(nn.Module):
         self.attn_probs = nn.Identity()  # (batch, heads, rows, rows) softmax over train-row keys
         self.attn_context = nn.Identity()  # (batch, heads, rows, head_dim) probs·v, before out_proj
         self.attn_out = nn.Identity()  # (rows, batch, d) attention output before the weight
-        self.post_attn = nn.Identity()  # (rows, batch, d) after norm1
+        self.attn_residual = nn.Identity()  # (rows, batch, d) x + w * attn_out, before norm1
+        self.attn_norm_mean = nn.Identity()  # (rows, batch, 1) mean of attn_residual over d
+        self.attn_norm_std = nn.Identity()  # (rows, batch, 1) sqrt(var + eps) of attn_residual over d
+        self.attn_normalized = nn.Identity()  # (rows, batch, d) (attn_residual - mean) / std
+        self.post_attn = nn.Identity()  # (rows, batch, d) after norm1: normalized * gamma + beta
         self.mlp_out = nn.Identity()  # (rows, batch, d) MLP output before the weight
+        self.mlp_residual = nn.Identity()  # (rows, batch, d) h + w * mlp_out, before norm2
+        self.mlp_norm_mean = nn.Identity()  # (rows, batch, 1)
+        self.mlp_norm_std = nn.Identity()  # (rows, batch, 1)
+        self.mlp_normalized = nn.Identity()  # (rows, batch, d)
         self.output = nn.Identity()  # (rows, batch, d) after norm2
 
     def attention(self, src: Tensor, is_train: Tensor) -> Tensor:
@@ -68,15 +81,30 @@ class TransformerEncoderLayer(nn.Module):
         ctx = self.attn_context(probs @ v).permute(2, 0, 1, 3).reshape(rows, batch, d)
         return self.self_attn.out_proj(ctx)
 
+    def add_norm(self, norm: nn.LayerNorm, residual: Tensor, prefix: str) -> Tensor:
+        """norm(residual), with its steps exposed through the <prefix>_{residual, norm_mean,
+        norm_std, normalized} hook points. The result is norm's own output, so the forward pass is
+        unchanged; the steps only feed the hooks."""
+        residual = getattr(self, f"{prefix}_residual")(residual)
+        mean = getattr(self, f"{prefix}_norm_mean")(residual.mean(-1, keepdim=True))
+        var = (residual - mean).pow(2).mean(-1, keepdim=True)
+        std = getattr(self, f"{prefix}_norm_std")(torch.sqrt(var + norm.eps))
+        getattr(self, f"{prefix}_normalized")((residual - mean) / std)
+        return norm(residual)
+
     def forward(self, src: Tensor, train_size: Tensor, weights: Tensor) -> Tensor:
+        src = self.input(src)
         is_train = train_row_mask(src.shape[0], train_size, src.device)
         row_is_train = is_train[:, None, None]
 
         a = self.attn_out(self.attention(src, is_train))
-        h = self.post_attn(self.norm1(src + a * torch.where(row_is_train, weights[0], weights[1])))
+        h = self.post_attn(self.add_norm(self.norm1, src + a * torch.where(row_is_train, weights[0], weights[1]),
+                                         "attn"))
 
         m = self.mlp_out(self.linear2(F.gelu(self.linear1(h))))
-        return self.output(self.norm2(h + m * torch.where(row_is_train, weights[2], weights[3])))
+        return self.output(self.add_norm(self.norm2, h + m * torch.where(row_is_train, weights[2], weights[3]),
+                                         "mlp"))
+
 
 class TransformerEncoderDiffInit(nn.Module):
     def __init__(self, layer_creator, num_layers: int):

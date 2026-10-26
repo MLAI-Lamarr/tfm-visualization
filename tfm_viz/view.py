@@ -9,9 +9,14 @@ into manifest.json under "view"; the frontend has one generic renderer per entry
       "final":    {"probs", "pred", "accuracy"}
       "sections": [{"id", "title", "per_layer": bool, "stages": [stage, ...]}, ...]
     }
-    stage = {"id", "title", "output", "renderer", "formula"}
+    stage = {"id", "title", "output", "renderer", "formula",  # plus, optionally:
+             "part": str,                 # sub-heading; consecutive stages with the same part are grouped
+             "residual": {"from": id},    # skip connection into this stage from an earlier stage of the
+                                          # section, or from "input" (the section's input)
+             "breakdown": [stage, ...]}   # sub-steps shown left to right when the stage is opened
 
-Output names may contain "{layer}", expanded for every layer when the section is per layer.
+Sections are the flow's header groups, in forward-pass order. Output names may contain
+"{layer}", expanded for every layer when the section is per layer.
 """
 
 # renderer -> rank of the ONNX output it shows
@@ -33,8 +38,34 @@ INPUT_BINDINGS = {
 }
 
 
-def stage(id: str, title: str, output: str, renderer: str, formula: str = "") -> dict:
-    return {"id": id, "title": title, "output": output, "renderer": renderer, "formula": formula}
+SECTION_INPUT = "input"
+
+
+def stage(id: str, title: str, output: str, renderer: str, formula: str = "", *, part: str | None = None,
+          residual_from: str | None = None, breakdown: list[dict] | None = None) -> dict:
+    s = {"id": id, "title": title, "output": output, "renderer": renderer, "formula": formula}
+    if part is not None:
+        s["part"] = part
+    if residual_from is not None:
+        s["residual"] = {"from": residual_from}
+    if breakdown is not None:
+        s["breakdown"] = breakdown
+    return s
+
+
+def add_norm_breakdown(x: tuple[str, str], sublayer: tuple[str, str], prefix: str, output: str) -> list[dict]:
+    """Sub-steps of a post-norm residual block, out = LayerNorm(x + w · sublayer): x and sublayer
+    are (output, title); prefix names the <prefix>_{residual, norm_mean, norm_std, normalized}
+    outputs; output is the normed result."""
+    return [
+        stage("x", x[1], x[0], "RowMatrix", "x"),
+        stage("sublayer", sublayer[1], sublayer[0], "RowMatrix", "f(x)"),
+        stage("residual", "Residual sum", f"{prefix}_residual", "RowMatrix", "s = x + w · f(x)"),
+        stage("mean", "Mean", f"{prefix}_norm_mean", "RowMatrix", "μ = mean(s)"),
+        stage("std", "Std", f"{prefix}_norm_std", "RowMatrix", "σ = √(var(s) + ε)"),
+        stage("normalized", "Normalized", f"{prefix}_normalized", "RowMatrix", "n = (s − μ) / σ"),
+        stage("output", "Scale & shift", output, "RowMatrix", "γ ⊙ n + β"),
+    ]
 
 
 def expand(name: str, layers: int) -> list[str]:
@@ -52,12 +83,20 @@ def validate_view(view: dict, input_names: list[str], output_ranks: dict[str, in
     referenced = [(n, None) for key in ("accuracy", "probs") for n in expand(view["layers"][key], layers)]
     referenced += [(view["final"][key], None) for key in ("probs", "pred", "accuracy")]
     for section in view["sections"]:
+        seen = {SECTION_INPUT}
         for s in section["stages"]:
-            if s["renderer"] not in RENDERERS:
-                errors.append(f"stage {section['id']}.{s['id']}: unknown renderer {s['renderer']!r}")
-                continue
-            names = expand(s["output"], layers if section.get("per_layer") else 0) or [s["output"]]
-            referenced += [(n, RENDERERS[s["renderer"]]) for n in names]
+            where = f"stage {section['id']}.{s['id']}"
+            for sub in [s, *s.get("breakdown", [])]:
+                if "breakdown" in sub and sub is not s:
+                    errors.append(f"{where}: breakdown stage {sub['id']!r} has its own breakdown")
+                if sub["renderer"] not in RENDERERS:
+                    errors.append(f"{where}: unknown renderer {sub['renderer']!r}")
+                    continue
+                names = expand(sub["output"], layers if section.get("per_layer") else 0) or [sub["output"]]
+                referenced += [(n, RENDERERS[sub["renderer"]]) for n in names]
+            if "residual" in s and s["residual"]["from"] not in seen:
+                errors.append(f"{where}: residual from {s['residual']['from']!r} is not an earlier stage")
+            seen.add(s["id"])
     for name, rank in referenced:
         if name not in output_ranks:
             errors.append(f"output {name!r} is not a graph output")

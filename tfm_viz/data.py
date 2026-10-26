@@ -4,9 +4,10 @@ from sklearn.datasets import load_breast_cancer, load_iris, load_wine
 
 DATASETS = {"iris": load_iris, "breast_cancer": load_breast_cancer, "wine": load_wine}
 
-# Datasets offered in the web frontend: name -> (dataset, rows, default train_size, seed)
+# Datasets offered in the web frontend: name -> (dataset, rows, default train_size, first seed,
+# number of samples). "Resample" in the frontend steps through the samples.
 PRESETS = {
-    "iris": ("iris", 60, 50, 0),
+    "iris": ("iris", 60, 50, 0, 20),
 }
 
 
@@ -24,15 +25,19 @@ def sample_task(dataset: str, rows: int, batch: int, seed: int = 0) -> tuple[np.
 
 
 def preset(name: str) -> dict:
-    """A web dataset preset: one row subset with feature and class names (JSON-serializable)."""
-    dataset, rows, train_size, seed = PRESETS[name]
+    """A web dataset preset: feature and class names plus pre-drawn row subsets, one per seed
+    (JSON-serializable)."""
+    dataset, rows, train_size, seed, count = PRESETS[name]
     bunch = DATASETS[dataset]()
-    x, y = sample_task(dataset, rows, 1, seed)
+    samples = []
+    for s in range(seed, seed + count):
+        x, y = sample_task(dataset, rows, 1, s)
+        samples.append({"seed": s, "rows": x[:, 0].astype(np.float64).round(4).tolist(),
+                        "labels": y[:, 0].astype(int).tolist()})
     return {
         "name": name,
         "feature_names": [str(f) for f in bunch.feature_names],
         "class_names": [str(c) for c in bunch.target_names],
-        "rows": x[:, 0].astype(np.float64).round(4).tolist(),
-        "labels": y[:, 0].astype(int).tolist(),
         "train_size": train_size,
+        "samples": samples,
     }

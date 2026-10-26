@@ -11,7 +11,9 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 Changes: reduced to the branches used by the released checkpoint (post-norm, efficient
 eval masking, no style/global tokens); attention computed manually from the
 nn.MultiheadAttention weights to expose per-head maps; train/test split given as a
-tensor and applied as a mask; named nn.Identity hook points added; preprocessing
+tensor and applied as a mask; the post-norm LayerNorms' mean, std and normalized values
+computed alongside them for inspection; named nn.Identity hook
+points added; preprocessing
 (preprocess_input, 'none' transform) additionally ported to an nn.Module (Preprocessor) that
 uses masks and a gather instead of data-dependent slicing, for the ONNX graph.
 

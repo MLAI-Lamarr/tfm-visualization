@@ -14,7 +14,7 @@ from tfm_viz import WEIGHTS_DIR
 from tfm_viz.data import sample_task
 from tfm_viz.exporters.base import ExportSpec, HookCapture
 from tfm_viz.exporters.readout import READOUT_SUFFIXES, readout
-from tfm_viz.view import stage
+from tfm_viz.view import SECTION_INPUT, add_norm_breakdown, stage
 
 CHECKPOINT = WEIGHTS_DIR / "tabpfn_v1" / CHECKPOINT_NAME
 NUM_LAYERS = 12
@@ -22,8 +22,11 @@ NUM_LAYERS = 12
 # of the base decoder and is not used.
 PROBE_LAYERS = range(NUM_LAYERS)
 PREPROCESS_HOOKS = ("normalized", "used_features", "outliers_removed", "output")
-LAYER_HOOKS = ("attn_q", "attn_k", "attn_v", "attn_scores", "attn_probs", "attn_context",
-               "attn_out", "post_attn", "mlp_out", "output")
+LAYER_HOOKS = ("input", "attn_q", "attn_k", "attn_v", "attn_scores", "attn_probs", "attn_context",
+               "attn_out", "attn_residual", "attn_norm_mean", "attn_norm_std", "attn_normalized", "post_attn",
+               "mlp_out", "mlp_residual", "mlp_norm_mean", "mlp_norm_std", "mlp_normalized", "output")
+# Layer hooks shaped (rows, batch, ...) among the attn_* ones; the others are per head
+ATTN_ROW_HOOKS = ("attn_out", "attn_residual", "attn_norm_mean", "attn_norm_std", "attn_normalized")
 # TabPFNClassifier's default softmax_temperature
 SOFTMAX_TEMPERATURE = 0.8
 
@@ -138,22 +141,27 @@ def view(num_heads: int, max_features: int, max_classes: int) -> dict:
                 stage("embedding", "Embedding", "embedding", "RowMatrix", "x · W_x + y · W_y (train rows only)"),
             ]},
             {"id": "layer", "title": "Layer", "per_layer": True, "stages": [
-                stage("q", "Query", "layer_{layer}_attn_q", "HeadMatrix", "Q = x · W_Q"),
-                stage("k", "Key", "layer_{layer}_attn_k", "HeadMatrix", "K = x · W_K"),
-                stage("v", "Value", "layer_{layer}_attn_v", "HeadMatrix", "V = x · W_V"),
-                stage("scores", "Scores", "layer_{layer}_attn_scores", "AttentionMatrix", "Q · Kᵀ / √d"),
+                stage("q", "Query", "layer_{layer}_attn_q", "HeadMatrix", "Q = x · W_Q", part="Attention"),
+                stage("k", "Key", "layer_{layer}_attn_k", "HeadMatrix", "K = x · W_K", part="Attention"),
+                stage("v", "Value", "layer_{layer}_attn_v", "HeadMatrix", "V = x · W_V", part="Attention"),
+                stage("scores", "Scores", "layer_{layer}_attn_scores", "AttentionMatrix", "Q · Kᵀ / √d",
+                      part="Attention"),
                 stage("probs", "Attention", "layer_{layer}_attn_probs", "AttentionMatrix",
-                      "softmax over the train-row keys"),
-                stage("context", "Context", "layer_{layer}_attn_context", "HeadMatrix", "P · V"),
+                      "softmax over the train-row keys", part="Attention"),
+                stage("context", "Context", "layer_{layer}_attn_context", "HeadMatrix", "P · V", part="Attention"),
                 stage("attn_out", "Attention output", "layer_{layer}_attn_out", "RowMatrix",
-                      "concat(heads) · W_O"),
+                      "concat(heads) · W_O", part="Attention"),
                 stage("post_attn", "Add & norm", "layer_{layer}_post_attn", "RowMatrix",
-                      "h = LayerNorm(x + w · attn)"),
-                stage("mlp_out", "MLP", "layer_{layer}_mlp_out", "RowMatrix", "GELU(h · W_1) · W_2"),
+                      "h = LayerNorm(x + w · attn)", part="Attention", residual_from=SECTION_INPUT,
+                      breakdown=add_norm_breakdown(("layer_{layer}_input", "Layer input"),
+                                                   ("layer_{layer}_attn_out", "Attention output"),
+                                                   "layer_{layer}_attn", "layer_{layer}_post_attn")),
+                stage("mlp_out", "MLP", "layer_{layer}_mlp_out", "RowMatrix", "GELU(h · W_1) · W_2", part="MLP"),
                 stage("output", "Add & norm", "layer_{layer}_output", "RowMatrix",
-                      "LayerNorm(h + w · mlp)"),
-                stage("probe", "Logit lens", "layer_{layer}_probe_probs", "ClassProbs",
-                      "softmax(probe_layer(output) / 0.8)"),
+                      "LayerNorm(h + w · mlp)", part="MLP", residual_from="post_attn",
+                      breakdown=add_norm_breakdown(("layer_{layer}_post_attn", "h"),
+                                                   ("layer_{layer}_mlp_out", "MLP output"),
+                                                   "layer_{layer}_mlp", "layer_{layer}_output")),
             ]},
             {"id": "final", "title": "Prediction", "per_layer": False, "stages": [
                 stage("final", "Prediction", "final_probs", "ClassProbs", "softmax(decoder(output) / 0.8)"),
@@ -180,8 +188,9 @@ def build() -> ExportSpec:
             dynamic_axes[f"layer_{l}_{h}"] = {0: "batch", 2: "rows"}
         for h in ("attn_scores", "attn_probs"):
             dynamic_axes[f"layer_{l}_{h}"] = {0: "batch", 2: "rows", 3: "rows"}
-        for h in ("attn_out", "post_attn", "mlp_out", "output"):
-            dynamic_axes[f"layer_{l}_{h}"] = rows_batch
+        for h in LAYER_HOOKS:
+            if not h.startswith("attn_") or h in ATTN_ROW_HOOKS:
+                dynamic_axes[f"layer_{l}_{h}"] = rows_batch
         for s, axes in readout_axes.items():
             dynamic_axes[f"layer_{l}_probe_{s}"] = axes
     for s, axes in readout_axes.items():
@@ -232,6 +241,11 @@ def build() -> ExportSpec:
                 "attn_context": "(batch, heads, rows, head_dim) attn_probs·attn_v, before out_proj",
                 "attn_out": "out_proj of the heads' contexts concatenated",
                 "attn_out / mlp_out": "sublayer output before the weight",
+                "input": "(rows, batch, 512) the layer's input (embedding or the previous layer's output)",
+                "attn_residual / mlp_residual": "(rows, batch, 512) x + w * sublayer output, before the norm",
+                "*_norm_mean / *_norm_std": "(rows, batch, 1) LayerNorm mean and sqrt(var + eps) over the "
+                                            "512 dims",
+                "*_normalized": "(rows, batch, 512) (residual - mean) / std, before the norm's scale and shift",
                 "post_attn": "residual after norm1",
                 "*_logits": "(rows, batch, 10) all rows",
                 "*_probs": "(rows, batch, 10) softmax(logits[..., :num_classes] / softmax_temperature), "

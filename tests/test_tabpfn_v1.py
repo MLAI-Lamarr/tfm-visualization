@@ -105,6 +105,31 @@ def test_layer_hooks_consistent(outputs):
 
 
 @pytest.mark.parametrize("run", ["cancer", "wine_w_random"])
+def test_add_norm_hooks_consistent(outputs, run):
+    """Each add & norm step follows from the previous one, with the run's residual weights."""
+    out, train_size = outputs[run], int(ref(run, "train_size"))
+    weights = ref(run, "layer_weights")
+    model, _ = load_model(tabpfn_v1.CHECKPOINT)
+    for l, layer in enumerate(model.transformer_encoder.layers):
+        o = lambda h: out[f"layer_{l}_{h}"]
+        np.testing.assert_array_equal(o("input"), out["embedding"] if l == 0 else out[f"layer_{l - 1}_output"])
+        steps = (("attn", "input", "attn_out", layer.norm1, weights[l, :2], "post_attn"),
+                 ("mlp", "post_attn", "mlp_out", layer.norm2, weights[l, 2:], "output"))
+        for prefix, x, sublayer, norm, w, result in steps:
+            w_row = np.where(np.arange(len(o(x))) < train_size, w[0], w[1])[:, None, None]
+            s = o(x) + w_row * o(sublayer)
+            np.testing.assert_allclose(o(f"{prefix}_residual"), s, atol=ATOL, err_msg=f"layer {l} {prefix}")
+            np.testing.assert_allclose(o(f"{prefix}_norm_mean"), s.mean(-1, keepdims=True), atol=ATOL)
+            np.testing.assert_allclose(o(f"{prefix}_norm_std"), np.sqrt(s.var(-1, keepdims=True) + norm.eps),
+                                       atol=ATOL)
+            n = (s - o(f"{prefix}_norm_mean")) / o(f"{prefix}_norm_std")
+            np.testing.assert_allclose(o(f"{prefix}_normalized"), n, atol=ATOL, err_msg=f"layer {l} {prefix}")
+            with torch.no_grad():
+                expected = n * norm.weight.numpy() + norm.bias.numpy()
+            np.testing.assert_allclose(o(result), expected, atol=ATOL, err_msg=f"layer {l} {prefix}")
+
+
+@pytest.mark.parametrize("run", ["cancer", "wine_w_random"])
 def test_attention_chain_consistent(outputs, run):
     """Each attention hook follows from the previous one, in every layer and head."""
     out, train_size = outputs[run], int(ref(run, "train_size"))

@@ -110,8 +110,9 @@ export class App {
 
 	setDataset(dataset: Dataset) {
 		this.dataset = dataset;
-		this.cells = dataset.rows.map((row) => row.map(String));
-		this.labels = [...dataset.labels];
+		const sample = dataset.samples[0];
+		this.cells = sample.rows.map((row) => row.map(String));
+		this.labels = [...sample.labels];
 		this.trainSize = dataset.train_size;
 		this.changed();
 	}

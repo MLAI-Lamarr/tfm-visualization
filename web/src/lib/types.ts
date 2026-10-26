@@ -10,6 +10,12 @@ export interface Stage {
 	output: string;
 	renderer: Renderer;
 	formula: string;
+	/** sub-heading; consecutive stages with the same part are grouped */
+	part?: string;
+	/** skip connection into this stage from an earlier stage id of the section, or "input" */
+	residual?: { from: string };
+	/** sub-steps shown left to right when the stage is opened */
+	breakdown?: Stage[];
 }
 
 export interface Section {
@@ -48,9 +54,15 @@ export interface Dataset {
 	name: string;
 	feature_names: string[];
 	class_names: string[];
+	train_size: number;
+	/** pre-drawn row subsets; "Resample" steps through them */
+	samples: Sample[];
+}
+
+export interface Sample {
+	seed: number;
 	rows: number[][];
 	labels: number[];
-	train_size: number;
 }
 
 export interface Index {

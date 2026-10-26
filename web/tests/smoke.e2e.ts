@@ -22,8 +22,8 @@ test('loads, runs and reruns on edits', async ({ page }) => {
 	let version = await waitForResult(page);
 	expect(await page.evaluate(() => crossOriginIsolated)).toBe(true); // multi-threaded onnxruntime
 	// one card per view-spec stage, with one layer and one head shown
-	await expect(page.locator('.stage')).toHaveCount(17);
-	await expect(page.locator('.stage').filter({ has: page.locator('canvas, ul') })).toHaveCount(17);
+	await expect(page.locator('.stage')).toHaveCount(16);
+	await expect(page.locator('.stage').filter({ has: page.locator('canvas, ul') })).toHaveCount(16);
 	await expect(page.locator('td.pred').filter({ hasText: /\w/ })).toHaveCount(10);
 
 	// navigation: layer pager, head stack, enlarged stage, row focus

@@ -48,8 +48,8 @@ Each model is a **trimmed copy of its original inference code**, not the full up
 - `scripts/download_weights.py`: `CHECKPOINTS` table of url → path per model.
 - `scripts/make_reference.py`: reference fixture from the upstream code.
 - `scripts/publish_web.py`: splits each export's ONNX file into 16 MB chunks and writes `web/static/data/{index.json, models/<model>/, datasets/<name>.json}` (gitignored). The manifest gets `chunks`, `onnx_bytes` and `onnx_sha256` (the browser cache key).
-- `tfm_viz/view.py`: the **view spec** schema (`RENDERERS`, `INPUT_BINDINGS`, `stage()`, `validate_view()`). Each exporter writes `metadata["view"]`; `export_onnx.py` validates it before writing the manifest.
-- `tfm_viz/data.py` also holds `PRESETS` and `preset()`: the datasets offered in the web app (iris 60 rows, 50 train).
+- `tfm_viz/view.py`: the **view spec** schema (`RENDERERS`, `INPUT_BINDINGS`, `stage()`, `add_norm_breakdown()`, `validate_view()`). Sections are the flow's header groups; stages may carry a `part` (sub-heading, e.g. Attention / MLP), a `residual` (skip arc from an earlier stage or the section input) and a `breakdown` (sub-steps shown when the stage is opened). Each exporter writes `metadata["view"]`; `export_onnx.py` validates it before writing the manifest.
+- `tfm_viz/data.py` also holds `PRESETS` and `preset()`: the datasets offered in the web app (iris 60 rows, 50 train), each with 20 pre-drawn seeded samples that the app's "Resample" steps through.
 - `web/`: the frontend (see below).
 - `notebooks/`: usage notebooks (ipykernel and matplotlib are dev dependencies).
 - `tests/`: parity tests per model, plus `test_view.py` (every model's view spec names real graph inputs/outputs with the right rank, every renderer has a component in `web/src/lib/renderers/`, presets are well-formed). `tests/fixtures/` holds the reference `.npz` files.
@@ -100,15 +100,17 @@ The graph (`TabPFNGraph`) runs the whole pipeline on raw features: `Preprocessor
   - `num_classes`: int64 scalar
   - `layer_weights`: (12, 4) f32, all ones for the original model
   Rows, batch, features and split are all dynamic.
-- 177 outputs:
+- 285 outputs:
   - `preprocess_normalized`, `preprocess_outliers_removed` (rows, batch, features), `preprocess_used_features` (batch, features) bool, `preprocess_output` (rows, batch, 100) = model input
   - `embedding`
-  - per layer l, 14 outputs:
+  - per layer l, 23 outputs:
+    - `layer_{l}_input` (rows, batch, 512): the layer's input
     - `layer_{l}_attn_q`, `_attn_k`, `_attn_v` (batch, heads, rows, head_dim=128): per-head projections
     - `layer_{l}_attn_scores` (batch, heads, rows, rows): q·kᵀ/√head_dim for all pairs, before masking
     - `layer_{l}_attn_probs` (batch, heads, rows, rows): columns ≥ train_size are 0
     - `layer_{l}_attn_context` (batch, heads, rows, head_dim): probs·v, before out_proj
     - `layer_{l}_attn_out` and `layer_{l}_mlp_out`: the raw sublayer output, before the weight
+    - `layer_{l}_attn_residual` / `_mlp_residual`: x + w·sublayer, before the norm; `_attn_norm_mean`, `_attn_norm_std` (rows, batch, 1; std = √(var + ε)) and `_attn_normalized` (likewise `mlp_*`): the norm's steps. They are computed next to the original `norm1`/`norm2` op, which stays the actual forward path (a hand-written LayerNorm drifts past 1e-4 on the final logits)
     - `layer_{l}_post_attn`: after norm1
     - `layer_{l}_output`
     - `layer_{l}_probe_logits` (rows, batch, 10), plus the readout `_probe_probs`, `_probe_pred`, `_probe_accuracy`
