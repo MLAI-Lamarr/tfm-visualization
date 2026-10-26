@@ -7,6 +7,13 @@
 	--accent: #3b6fd8;
 	--danger: #c8373b;
 	--test-bg: #f2f6fd;
+	--surface-raised: #ffffff;
+	--hover: #eeeef1;
+	--axis: #c3c2b7;
+	--good: #0ca30c;
+	--series-pos: #e34948;
+	--series-neg: #2a78d6;
+	--series-1: #2a78d6;
 	--mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 	color-scheme: light;
 }
@@ -21,6 +28,13 @@
 		--accent: #7aa2f0;
 		--danger: #ef6b6e;
 		--test-bg: #1b2232;
+		--surface-raised: #26262a;
+		--hover: #2a2a2f;
+		--axis: #383835;
+		--good: #0ca30c;
+		--series-pos: #e66767;
+		--series-neg: #3987e5;
+		--series-1: #3987e5;
 		color-scheme: dark;
 	}
 }

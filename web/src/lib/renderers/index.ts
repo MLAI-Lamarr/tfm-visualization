@@ -15,3 +15,6 @@ export const RENDERERS: Record<Renderer, Component<RendererProps>> = {
 	HeadMatrix,
 	RowMatrix
 };
+
+/** Renderers that show one attention head at a time; consecutive stages using them form a head stack. */
+export const PER_HEAD = new Set<Renderer>(['HeadMatrix', 'AttentionMatrix']);

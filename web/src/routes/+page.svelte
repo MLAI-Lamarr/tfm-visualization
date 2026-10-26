@@ -1,8 +1,9 @@
 <script lang="ts">
-	import ForwardPass from '#lib/components/ForwardPass.svelte';
+	import FlowView from '#lib/components/FlowView.svelte';
 	import InputTable from '#lib/components/InputTable.svelte';
 	import RunBar from '#lib/components/RunBar.svelte';
 	import { App } from '#lib/state/app.svelte.ts';
+	import Tooltip from '#lib/viz/Tooltip.svelte';
 
 	const app = new App();
 	app.init();
@@ -19,11 +20,12 @@
 		<div class="layout">
 			<div class="input"><InputTable {app} /></div>
 			<div class="output">
-				{#if app.result}<ForwardPass {app} />{/if}
+				{#if app.result}<FlowView {app} />{/if}
 			</div>
 		</div>
 	{/if}
 </main>
+<Tooltip />
 
 <style>
 	header {
@@ -45,7 +47,7 @@
 	}
 	.layout {
 		display: grid;
-		grid-template-columns: minmax(0, 560px) minmax(0, 1fr);
+		grid-template-columns: minmax(0, 520px) minmax(0, 1fr);
 		gap: 24px;
 	}
 	@media (max-width: 900px) {

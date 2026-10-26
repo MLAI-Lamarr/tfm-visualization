@@ -21,10 +21,28 @@ test('loads, runs and reruns on edits', async ({ page }) => {
 	await page.goto('/');
 	let version = await waitForResult(page);
 	expect(await page.evaluate(() => crossOriginIsolated)).toBe(true); // multi-threaded onnxruntime
-	await expect(page.getByTestId('accuracy')).toContainText('Test accuracy');
-	// one stage per view-spec stage, each with a renderer
+	// one card per view-spec stage, with one layer and one head shown
 	await expect(page.locator('.stage')).toHaveCount(17);
+	await expect(page.locator('.stage').filter({ has: page.locator('canvas, ul') })).toHaveCount(17);
 	await expect(page.locator('td.pred').filter({ hasText: /\w/ })).toHaveCount(10);
+
+	// navigation: layer pager, head stack, enlarged stage, row focus
+	await page.getByRole('button', { name: 'Layer 5' }).click();
+	await expect(page.getByTestId('layer')).toHaveText('Layer 5 / 11');
+	await expect(page.locator('[data-section="layer"] h2')).toHaveText('Layer 5');
+	await page.getByRole('button', { name: 'Next layer' }).click();
+	await expect(page.getByTestId('layer')).toHaveText('Layer 6 / 11');
+	await page.getByRole('button', { name: 'Next head' }).first().click();
+	await expect(page.getByTestId('head')).toHaveText('Head 1 / 3');
+	await page.getByRole('button', { name: 'Head 3', exact: true }).click();
+	await expect(page.getByTestId('head')).toHaveText('Head 3 / 3');
+	await page.locator('[data-stage="probs"] .title').click();
+	await expect(page.getByRole('dialog')).toContainText('Layer 6 · Attention');
+	await expect(page.getByRole('dialog')).toContainText('Head 3 / 3');
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog')).toBeHidden();
+	await page.getByRole('button', { name: 'Focus this row' }).nth(55).click();
+	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 55');
 
 	// live mode: editing a cell reruns the model
 	await page.getByLabel('row 55 petal length (cm)').fill('6.5');

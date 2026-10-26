@@ -19,7 +19,6 @@ cd web && npm run check && npm run test:e2e                # typecheck; Playwrig
 
 Node 22 via nvm. The frontend is localhost-only for now (hosting is undecided).
 
-Not a git repository yet.
 
 ## Convention: trimmed forward pass + hook points
 
@@ -63,18 +62,16 @@ SvelteKit 3 + Svelte 5 (runes), static adapter, TypeScript, onnxruntime-web 1.30
 
 - `src/lib/engine/`: `worker.ts` (onnxruntime session in a Web Worker), `chunks.ts` (fetch chunks, Cache API keyed by model + sha256), `engine.ts` (main-thread client; serializes runs, newer requests supersede waiting ones), `protocol.ts`.
 - `src/lib/state/app.svelte.ts`: `App` state: table cells as text (empty = NaN), labels (−1 = unknown for test rows), train size, live/manual mode (300 ms debounce), latest result.
-- `src/lib/renderers/`: one generic component per view-spec renderer, registered in `index.ts`, props in `props.ts`. Currently placeholders that show the tensor shape.
-- `src/lib/components/`: `InputTable`, `RunBar`, `ForwardPass` (interim: all stages of layer 0).
+- `src/lib/renderers/`: one generic component per view-spec renderer (`RowMatrix`, `FeatureMask`, `HeadMatrix`, `AttentionMatrix`, `ClassProbs`), registered in `index.ts`. Each takes `{tensor, stage, ctx}` (`props.ts`: train size, class/feature names, head, focus rows, `pick(row)`, `large`). `PER_HEAD` renderers show one head; consecutive per-head stages are grouped into a head stack automatically, so the view spec needs no layout hints.
+- `src/lib/viz/`: rendering primitives: `Heatmap` (one canvas pixel per cell, SVG overlay for split / masked keys / focus rows, hover tooltip, click to focus a row), color scales in `colors.ts` (dataviz reference palette: categorical classes in fixed slot order, sequential blue, diverging blue/gray/red; light and dark), `domain.ts` (99th-percentile color domain, display only), shared `Tooltip`, `ClassLegend`, `ColorLegend`.
+- `src/lib/components/`: `InputTable` (row index button focuses a row; `tr`/`te` marks), `RunBar`, `FlowView` → sticky `LayerNavigator` (logit lens: per layer the probe's class probabilities for the focused test row + probe accuracy; click = layer pager), `SectionView` → `HeadStack` (head pager + thumbnails of every head) / `StageCard` (title click = enlarge) → `StageDialog` (`large` renderer; attention adds bars of the focused rows over the train keys).
+- Heads and layers are numbered from 0 everywhere, like the ONNX output names.
 - `vite.config.ts` copies the ort WASM runtime to `static/ort/` and sets COOP/COEP headers by middleware (SvelteKit ignores `server.headers`), so ort runs multi-threaded.
 - `tests/smoke.e2e.ts`: Playwright (Chromium) smoke test.
 
 ### Adding a model
 
-1. Write the trimmed model in `models/<name>/tfm_<name>/` (`model.py`, `loader.py`, `preprocessing.py`), with `pyproject.toml`, `LICENSE` and `NOTICE`.
-2. Add `tfm_<name>` to the root `dependencies` and to `[tool.uv.sources]` as `{ workspace = true }`.
-3. Add a checkpoint entry to `scripts/download_weights.py`.
-4. Write `tfm_viz/exporters/<name>.py` with `build()` and add one line to `REGISTRY`.
-5. Write a reference script against the upstream code, generate the fixture, and add the parity tests.
+Use the `add-model` skill (`.claude/skills/add-model/SKILL.md`): trimmed model package → exporter with the full graph and view spec → reference fixture and parity tests → `publish_web.py`. A new model should need no frontend code; only a stage no renderer can show adds a new generic renderer.
 
 ## TabPFN v1 specifics
 

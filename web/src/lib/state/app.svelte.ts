@@ -41,11 +41,38 @@ export class App {
 	result = $state.raw<RunResult | null>(null);
 	resultVersion = $state(-1);
 
+	// What the flow view shows
+	layer = $state(0);
+	head = $state(0);
+	private focusTrainRow = $state(0);
+	private focusTestRow = $state(-1);
+	/** the stage shown enlarged, by section and stage id */
+	expanded = $state<{ section: string; stage: string } | null>(null);
+
 	private engine: Engine | null = null;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 
 	get stale() {
 		return this.resultVersion !== this.version;
+	}
+
+	/** The focused train row, valid for the latest result */
+	get focusTrain() {
+		const trainSize = this.result?.trainSize ?? 1;
+		return this.focusTrainRow < trainSize ? this.focusTrainRow : 0;
+	}
+
+	/** The focused test row, valid for the latest result (default: the first test row) */
+	get focusTest() {
+		const { trainSize, rows } = this.result ?? { trainSize: 0, rows: 1 };
+		return this.focusTestRow >= trainSize && this.focusTestRow < rows ? this.focusTestRow : trainSize;
+	}
+
+	/** Focus a row of the latest result: train rows become the focused train row, test rows the test row */
+	pick(row: number) {
+		if (!this.result) return;
+		if (row < this.result.trainSize) this.focusTrainRow = row;
+		else this.focusTestRow = row;
 	}
 
 	/** Why the current input can't be run, or '' */

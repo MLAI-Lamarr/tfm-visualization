@@ -39,7 +39,12 @@
 					<tr class="divider"><td colspan={row.length + 4}>test rows: the label is only used for accuracy</td></tr>
 				{/if}
 				<tr class:test={r >= app.trainSize}>
-					<td class="index">{r}</td>
+					<td class="index">
+						<button class="focus" aria-label="Focus this row in the forward pass" title="Focus this row in the forward pass" onclick={() => app.pick(r)}
+							disabled={!app.result || r >= app.result.rows}>
+							{r}{#if app.result && r === app.focusTrain}<span class="mark">tr</span>{/if}{#if app.result && r === app.focusTest}<span class="mark">te</span>{/if}
+						</button>
+					</td>
 					{#each row as cell, c}
 						<td>
 							<input
@@ -105,7 +110,7 @@
 		text-align: left;
 		font-weight: 500;
 		padding: 4px 6px;
-		max-width: 90px;
+		max-width: 64px;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -123,12 +128,26 @@
 		border-top: 2px solid var(--accent);
 		padding: 2px;
 	}
-	.index {
+	.index .focus {
+		all: unset;
+		cursor: pointer;
 		color: var(--muted);
 		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+	.index .focus:focus-visible {
+		outline: 2px solid var(--accent);
+	}
+	.mark {
+		margin-left: 3px;
+		font-size: 9px;
+		color: var(--text);
+		border: 1px solid var(--text);
+		border-radius: 3px;
+		padding: 0 2px;
 	}
 	.cell {
-		width: 64px;
+		width: 44px;
 		font: inherit;
 		font-variant-numeric: tabular-nums;
 		background: transparent;
