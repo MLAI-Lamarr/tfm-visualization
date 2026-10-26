@@ -15,6 +15,9 @@
 	--series-neg: #2a78d6;
 	--series-1: #2a78d6;
 	--mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+	/* height of a table row and of the train/test border; the flow aligns its rows to them */
+	--row-h: 22px;
+	--split-h: 16px;
 	color-scheme: light;
 }
 

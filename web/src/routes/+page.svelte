@@ -47,7 +47,7 @@
 	}
 	.layout {
 		display: grid;
-		grid-template-columns: minmax(0, 520px) minmax(0, 1fr);
+		grid-template-columns: auto minmax(0, 1fr);
 		gap: 24px;
 	}
 	@media (max-width: 900px) {

@@ -1,6 +1,6 @@
 /**
  * Smoke test against the published model (run scripts/publish_web.py first): the app loads the
- * model, runs the iris preset, renders every stage, and reruns after edits.
+ * model, runs the iris preset, renders every stage, and reruns after resampling or moving the split.
  */
 import { expect, test, type Page } from '@playwright/test';
 
@@ -13,7 +13,7 @@ async function waitForResult(page: Page, after = -1) {
 	return version;
 }
 
-test('loads, runs and reruns on edits', async ({ page }) => {
+test('loads, runs and reruns on input changes', async ({ page }) => {
 	const errors: string[] = [];
 	page.on('pageerror', (e) => errors.push(e.message));
 	page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -24,7 +24,18 @@ test('loads, runs and reruns on edits', async ({ page }) => {
 	// one card per view-spec stage, with one layer and one head shown
 	await expect(page.locator('.stage')).toHaveCount(16);
 	await expect(page.locator('.stage').filter({ has: page.locator('canvas, ul') })).toHaveCount(16);
+	// the table: 5 rows on each side of the border, the rest collapsed
+	await expect(page.getByTestId('split')).toHaveText('50 train · 10 test');
+	await expect(page.locator('td.pred').filter({ hasText: /\w/ })).toHaveCount(5);
+	await page.getByRole('button', { name: /more test rows/ }).click();
 	await expect(page.locator('td.pred').filter({ hasText: /\w/ })).toHaveCount(10);
+	await page.getByRole('button', { name: /more train rows/ }).click();
+	await expect(page.locator('tbody td.index')).toHaveCount(60);
+	await page.getByRole('button', { name: /hide 45 train rows/ }).click();
+	await page.getByRole('button', { name: /hide 5 test rows/ }).click();
+	await expect(page.locator('thead th.num')).toHaveCount(1);
+	await page.getByRole('button', { name: '… 3' }).click();
+	await expect(page.locator('thead th.num')).toHaveCount(4);
 
 	// navigation: layer pager, head stack, enlarged stage, row focus
 	await page.getByRole('button', { name: 'Layer 5' }).click();
@@ -41,29 +52,34 @@ test('loads, runs and reruns on edits', async ({ page }) => {
 	await expect(page.getByRole('dialog')).toContainText('Head 3 / 3');
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('dialog')).toBeHidden();
-	await page.getByRole('button', { name: 'Focus this row' }).nth(55).click();
-	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 55');
+	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 50');
+	await page.locator('td.index button').filter({ hasText: /^52/ }).click();
+	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 52');
 
-	// live mode: editing a cell reruns the model
-	await page.getByLabel('row 55 petal length (cm)').fill('6.5');
+	// live mode: resampling reruns the model
+	await page.getByRole('button', { name: 'Resample' }).click();
+	await expect(page.getByTestId('sample')).toHaveText('sample 2 / 20');
 	version = await waitForResult(page, version);
 
-	// manual mode: edits wait for Run
+	// manual mode: moving the split waits for Run
 	await page.getByLabel('Live').uncheck();
-	await page.getByLabel('row 56 petal width (cm)').fill('0.1');
+	const split = page.getByRole('slider', { name: 'Train/test split' });
+	await split.focus();
+	await page.keyboard.press('ArrowUp');
+	await expect(page.getByTestId('split')).toHaveText('49 train · 11 test');
 	await expect(status(page)).toHaveText('Input changed');
 	await page.getByRole('button', { name: 'Run' }).click();
 	version = await waitForResult(page, version);
 
-	// rows and split
-	await page.getByRole('button', { name: '+ Add row' }).click();
-	await page.getByRole('button', { name: 'Run' }).click();
-	version = await waitForResult(page, version);
-	await page.getByRole('button', { name: 'delete row 0' }).click();
-	await page.getByLabel('Train rows').fill('40');
+	// dragging the border down by three rows
+	const box = (await split.boundingBox())!;
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 3 * 22, { steps: 6 });
+	await page.mouse.up();
+	await expect(page.getByTestId('split')).toHaveText('52 train · 8 test');
 	await page.getByRole('button', { name: 'Run' }).click();
 	await waitForResult(page, version);
-	await expect(page.locator('.count')).toHaveText('40 train · 20 test');
 
 	expect(errors).toEqual([]);
 });

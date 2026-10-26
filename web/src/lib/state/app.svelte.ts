@@ -1,6 +1,7 @@
 /**
- * App state: the editable input table, the model session and the latest outputs. Input
- * mutators bump `version`; in live mode a change reruns the model after a short debounce.
+ * App state: the input (a dataset preset's pre-drawn sample and the train/test split), the
+ * model session and the latest outputs. Input mutators bump `version`; in live mode a change
+ * reruns the model after a short debounce.
  */
 import { loadDataset, loadIndex, loadManifest, modelUrl } from '#lib/data.ts';
 import { Engine } from '#lib/engine/engine.ts';
@@ -8,6 +9,8 @@ import { buildFeeds } from '#lib/feeds.ts';
 import type { Dataset, Manifest, Tensors } from '#lib/types.ts';
 
 const DEBOUNCE_MS = 300;
+/** Rows shown on each side of the train/test border while the rest is collapsed */
+export const BORDER_ROWS = 5;
 
 export type Status = 'loading' | 'ready' | 'running' | 'error';
 
@@ -18,21 +21,22 @@ export interface RunResult {
 	rows: number;
 }
 
-/** Cell text -> value. Empty means missing (NaN); anything else must be a number. */
-export function parseCell(text: string): number | null {
-	if (text.trim() === '') return NaN;
-	const value = Number(text);
-	return Number.isFinite(value) ? value : null;
-}
+/** A line of the collapsed row list: a row, or the collapsed (or expanded) rest of one side */
+export type RowLine = { kind: 'row'; row: number } | { kind: 'gap'; side: 'train' | 'test'; count: number; expanded: boolean };
 
 export class App {
 	manifest = $state.raw<Manifest | null>(null);
 	dataset = $state.raw<Dataset | null>(null);
+	datasets = $state.raw<string[]>([]);
 
-	cells = $state<string[][]>([]);
-	labels = $state<number[]>([]);
+	sample = $state(0);
 	trainSize = $state(0);
 	version = $state(0);
+
+	// What the input table shows
+	expandedTrain = $state(false);
+	expandedTest = $state(false);
+	expandedFeatures = $state(false);
 
 	live = $state(true);
 	status = $state<Status>('loading');
@@ -44,7 +48,7 @@ export class App {
 	// What the flow view shows
 	layer = $state(0);
 	head = $state(0);
-	private focusTrainRow = $state(0);
+	private focusTrainRow = $state(-1);
 	private focusTestRow = $state(-1);
 	/** the stage shown enlarged, by section and stage id */
 	expanded = $state<{ section: string; stage: string } | null>(null);
@@ -56,10 +60,39 @@ export class App {
 		return this.resultVersion !== this.version;
 	}
 
-	/** The focused train row, valid for the latest result */
+	get rows(): number[][] {
+		return this.dataset?.samples[this.sample].rows ?? [];
+	}
+
+	get labels(): number[] {
+		return this.dataset?.samples[this.sample].labels ?? [];
+	}
+
+	/** The rows as listed: BORDER_ROWS on each side of the split, the rest collapsed unless expanded */
+	get rowLines(): RowLine[] {
+		const n = this.rows.length;
+		const first = Math.max(0, this.trainSize - BORDER_ROWS);
+		const last = Math.min(n, this.trainSize + BORDER_ROWS);
+		const lines: RowLine[] = [];
+		const range = (from: number, to: number) => {
+			for (let row = from; row < to; row++) lines.push({ kind: 'row', row });
+		};
+		if (first > 0) {
+			lines.push({ kind: 'gap', side: 'train', count: first, expanded: this.expandedTrain });
+			if (this.expandedTrain) range(0, first);
+		}
+		range(first, last);
+		if (last < n) {
+			if (this.expandedTest) range(last, n);
+			lines.push({ kind: 'gap', side: 'test', count: n - last, expanded: this.expandedTest });
+		}
+		return lines;
+	}
+
+	/** The focused train row, valid for the latest result (default: the last train row) */
 	get focusTrain() {
 		const trainSize = this.result?.trainSize ?? 1;
-		return this.focusTrainRow < trainSize ? this.focusTrainRow : 0;
+		return this.focusTrainRow >= 0 && this.focusTrainRow < trainSize ? this.focusTrainRow : trainSize - 1;
 	}
 
 	/** The focused test row, valid for the latest result (default: the first test row) */
@@ -80,14 +113,13 @@ export class App {
 		const limits = this.manifest?.view.limits;
 		const dataset = this.dataset;
 		if (!limits || !dataset) return '';
-		if (this.cells.some((row) => row.some((c) => parseCell(c) === null))) return 'Some cells are not numbers.';
 		if (dataset.feature_names.length > limits.max_features) {
 			return `The model accepts at most ${limits.max_features} features.`;
 		}
 		if (dataset.class_names.length > limits.max_classes) {
 			return `The model accepts at most ${limits.max_classes} classes.`;
 		}
-		if (this.trainSize < 1 || this.trainSize >= this.cells.length) return 'Need at least one train and one test row.';
+		if (this.trainSize < 1 || this.trainSize >= this.rows.length) return 'Need at least one train and one test row.';
 		return '';
 	}
 
@@ -96,6 +128,7 @@ export class App {
 			const index = await loadIndex();
 			const [manifest, dataset] = await Promise.all([loadManifest(index.models[0]), loadDataset(index.datasets[0])]);
 			this.manifest = manifest;
+			this.datasets = index.datasets;
 			this.setDataset(dataset);
 			this.engine = new Engine();
 			await this.engine.load(modelUrl(manifest.model), manifest, (loaded, total) => {
@@ -110,38 +143,32 @@ export class App {
 
 	setDataset(dataset: Dataset) {
 		this.dataset = dataset;
-		const sample = dataset.samples[0];
-		this.cells = sample.rows.map((row) => row.map(String));
-		this.labels = [...sample.labels];
+		this.sample = 0;
 		this.trainSize = dataset.train_size;
 		this.changed();
 	}
 
-	setCell(row: number, col: number, text: string) {
-		this.cells[row][col] = text;
+	async selectDataset(name: string) {
+		if (name === this.dataset?.name) return;
+		try {
+			this.setDataset(await loadDataset(name));
+		} catch (err) {
+			this.fail(err);
+		}
+	}
+
+	/** Step to the dataset's next pre-drawn sample */
+	resample() {
+		if (!this.dataset) return;
+		this.sample = (this.sample + 1) % this.dataset.samples.length;
 		this.changed();
 	}
 
-	setLabel(row: number, label: number) {
-		this.labels[row] = label;
-		this.changed();
-	}
-
+	/** Move the train/test border; clamped so both sides keep at least one row */
 	setTrainSize(trainSize: number) {
-		this.trainSize = trainSize;
-		this.changed();
-	}
-
-	addRow() {
-		this.cells.push(this.cells[0].map(() => ''));
-		this.labels.push(-1);
-		this.changed();
-	}
-
-	deleteRow(row: number) {
-		this.cells.splice(row, 1);
-		this.labels.splice(row, 1);
-		if (row < this.trainSize) this.trainSize -= 1;
+		const clamped = Math.min(Math.max(Math.round(trainSize), 1), this.rows.length - 1);
+		if (clamped === this.trainSize) return;
+		this.trainSize = clamped;
 		this.changed();
 	}
 
@@ -165,8 +192,8 @@ export class App {
 		if (!engine || !manifest || !dataset || this.status === 'loading' || this.inputProblem) return;
 		const version = this.version;
 		const input = {
-			features: this.cells.map((row) => row.map((c) => parseCell(c) as number)),
-			labels: [...this.labels],
+			features: this.rows,
+			labels: this.labels,
 			trainSize: this.trainSize,
 			numClasses: dataset.class_names.length
 		};
