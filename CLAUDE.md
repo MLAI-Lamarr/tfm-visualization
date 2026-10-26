@@ -37,7 +37,8 @@ Each model is a **trimmed copy of its original inference code**, not the full up
   - `__init__.py`: path constants (`WEIGHTS_DIR`, `EXPORTS_DIR`, `FIXTURES_DIR`)
   - `data.py`: `sample_task()`, which draws raw row subsets of iris / breast_cancer / wine
   - `exporters/__init__.py`: `REGISTRY` of model name → exporter module
-  - `exporters/base.py`: `ExportSpec`
+  - `exporters/base.py`: `ExportSpec`, `HookCapture`
+  - `exporters/readout.py`: shared classification readout (probs, pred, accuracy) inside the graph
   - `exporters/<model>.py`: `build() -> ExportSpec`, the hook wrapper, `sample_inputs()`
 - `scripts/export_onnx.py`: generic CLI. Writes `exports/<model>/{<model>.onnx, manifest.json, sample.npz}`. `exports/` is gitignored.
 - `scripts/download_weights.py`: `CHECKPOINTS` table of url → path per model.
@@ -71,15 +72,19 @@ Each model is a **trimmed copy of its original inference code**, not the full up
 
 ### ONNX export (`tfm_viz/exporters/tabpfn_v1.py`)
 
+The graph (`TabPFNGraph`) runs the whole pipeline on raw features: `Preprocessor` → `HookedTabPFN` (model + probes) → readout. **Consumers do no math** (the web frontend in particular): everything they show is a graph output.
+
 - Inputs:
-  - `x`: (rows, batch, 100) f32, already preprocessed, train rows first, zero-padded
-  - `y`: (rows, batch) f32
+  - `x`: (rows, batch, features) f32 raw features, train rows first, ≤ 100 features, NaN = missing
+  - `y`: (rows, batch) f32 class index; train rows feed the model, test rows only feed the accuracy outputs (−1 = unknown)
   - `train_size`: int64 scalar
+  - `num_classes`: int64 scalar
   - `layer_weights`: (12, 4) f32, all ones for the original model
-  Rows, batch and split are all dynamic.
-- 134 outputs:
+  Rows, batch, features and split are all dynamic.
+- 177 outputs:
+  - `preprocess_normalized`, `preprocess_outliers_removed` (rows, batch, features), `preprocess_used_features` (batch, features) bool, `preprocess_output` (rows, batch, 100) = model input
   - `embedding`
-  - per layer l, 11 outputs:
+  - per layer l, 14 outputs:
     - `layer_{l}_attn_q`, `_attn_k`, `_attn_v` (batch, heads, rows, head_dim=128): per-head projections
     - `layer_{l}_attn_scores` (batch, heads, rows, rows): q·kᵀ/√head_dim for all pairs, before masking
     - `layer_{l}_attn_probs` (batch, heads, rows, rows): columns ≥ train_size are 0
@@ -87,11 +92,12 @@ Each model is a **trimmed copy of its original inference code**, not the full up
     - `layer_{l}_attn_out` and `layer_{l}_mlp_out`: the raw sublayer output, before the weight
     - `layer_{l}_post_attn`: after norm1
     - `layer_{l}_output`
-    - `layer_{l}_probe_logits` (rows, batch, 10)
-  - `final_logits` (rows, batch, 10)
-  Every output covers all rows.
-- Preprocessing (`tfm_tabpfn_v1.preprocess`) and ensembling stay outside the graph.
-- Post-processing in the consumer: rows `[train_size:]`, first `num_classes` logits, divide by 0.8, softmax.
+    - `layer_{l}_probe_logits` (rows, batch, 10), plus the readout `_probe_probs`, `_probe_pred`, `_probe_accuracy`
+  - `final_logits`, `final_probs`, `final_pred`, `final_accuracy`
+  Every per-row output covers all rows; test rows are `[train_size:]`.
+- Readout (`tfm_viz/exporters/readout.py`, shared by all classifiers): `probs` = softmax(logits[..., :num_classes] / 0.8), 0 for the other classes; `pred` = argmax; `accuracy` (batch,) over the test rows with y ≥ 0, NaN if none.
+- `Preprocessor` (in `tfm_tabpfn_v1/preprocessing.py`) is the mask-based graph version of `preprocess()`; tests check it against `preprocess()` and the fixture. `preprocess()` stays as the step-by-step reference. Ensembling stays outside the graph.
+- `HookCapture` (`tfm_viz/exporters/base.py`) registers the forward hooks; `HookedTabPFN` (preprocessed x → hooks + logits, `MODEL_OUTPUT_NAMES`) is what the paper-parity tests use.
 - Opset 17, legacy TorchScript exporter (`dynamo=False`). The file is about 129 MB fp32.
-- Tolerances: the paper-parity tests use 1e-4 absolute. ONNX vs torch uses `1e-4 + 1e-5·max|tensor|`, because float32 drift grows with the tensor's scale (`attn_scores` reach a few hundred, and near-zero scores come from cancelling large q·k terms).
-- `notebooks/run_onnx_tabpfn_v1.ipynb`: runs the ONNX file on iris and shows predictions, per-layer probes and every attention step per layer and head.
+- Tolerances: the paper-parity tests use 1e-4 absolute. ONNX vs torch uses `1e-4 + 1e-5·max|tensor|`, because float32 drift grows with the tensor's scale (`attn_scores` reach a few hundred, and near-zero scores come from cancelling large q·k terms). Bool and int outputs must match exactly.
+- `notebooks/run_onnx_tabpfn_v1.ipynb`: runs the ONNX file on raw iris and shows predictions, per-layer probe accuracy and every attention step per layer and head.

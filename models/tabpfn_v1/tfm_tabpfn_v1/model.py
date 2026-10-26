@@ -77,7 +77,6 @@ class TransformerEncoderLayer(nn.Module):
 
         m = self.mlp_out(self.linear2(F.gelu(self.linear1(h))))
         return self.output(self.norm2(h + m * torch.where(row_is_train, weights[2], weights[3])))
-needing
 
 class TransformerEncoderDiffInit(nn.Module):
     def __init__(self, layer_creator, num_layers: int):

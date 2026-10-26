@@ -18,3 +18,21 @@ class ExportSpec:
     @property
     def input_names(self) -> list[str]:
         return list(self.sample_inputs)
+
+
+class HookCapture:
+    """Forward hooks on named nn.Identity hook points. Each hook stores the live output
+    tensor, so ONNX tracing records it as a graph output."""
+
+    def __init__(self):
+        self.captured: dict[str, torch.Tensor] = {}
+
+    def register(self, module: nn.Module, name: str) -> None:
+        def hook(_module, _inputs, output):
+            self.captured[name] = output
+
+        module.register_forward_hook(hook)
+
+    def take(self) -> dict[str, torch.Tensor]:
+        captured, self.captured = self.captured, {}
+        return captured

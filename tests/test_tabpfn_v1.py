@@ -4,12 +4,14 @@ import numpy as np
 import pytest
 import torch
 
-from tfm_tabpfn_v1 import load_model, preprocess
+from tfm_tabpfn_v1 import Preprocessor, load_model, preprocess
 from tfm_tabpfn_v1.loader import IGNORED_KEYS
 
 from tfm_viz import FIXTURES_DIR
+from tfm_viz.data import sample_task
 from tfm_viz.exporters import tabpfn_v1
-from tfm_viz.exporters.tabpfn_v1 import NUM_LAYERS, OUTPUT_NAMES, HookedTabPFN, load_probes
+from tfm_viz.exporters.tabpfn_v1 import (MODEL_OUTPUT_NAMES, NUM_LAYERS, OUTPUT_NAMES, SOFTMAX_TEMPERATURE,
+                                         HookedTabPFN, TabPFNGraph, load_probes)
 
 ATOL = 1e-4
 REFERENCE = np.load(FIXTURES_DIR / "tabpfn_v1_reference.npz")
@@ -26,6 +28,12 @@ def hooked() -> HookedTabPFN:
     return HookedTabPFN(model, load_probes(model)).eval()
 
 
+@pytest.fixture(scope="module")
+def graph() -> TabPFNGraph:
+    model, _ = load_model(tabpfn_v1.CHECKPOINT)
+    return TabPFNGraph(model, load_probes(model)).eval()
+
+
 def run_inputs(run: str) -> tuple[torch.Tensor, ...]:
     return (torch.from_numpy(ref(run, "x")), torch.from_numpy(ref(run, "y")),
             torch.tensor(int(ref(run, "train_size"))), torch.from_numpy(ref(run, "layer_weights")))
@@ -36,7 +44,7 @@ def outputs(hooked) -> dict[str, dict[str, np.ndarray]]:
     results = {}
     with torch.no_grad():
         for run in RUNS:
-            results[run] = {k: v.numpy() for k, v in zip(OUTPUT_NAMES, hooked(*run_inputs(run)))}
+            results[run] = {k: v.numpy() for k, v in zip(MODEL_OUTPUT_NAMES, hooked(*run_inputs(run)))}
     return results
 
 
@@ -122,8 +130,72 @@ def test_attention_chain_consistent(outputs, run):
                                        err_msg=f"layer {l} attn_out")
 
 
+def graph_inputs(run: str) -> tuple[torch.Tensor, ...]:
+    y = ref(run, "y")
+    num_classes = int(y.max()) + 1
+    return (torch.from_numpy(ref(run, "x_raw")), torch.from_numpy(y), torch.tensor(int(ref(run, "train_size"))),
+            torch.tensor(num_classes), torch.from_numpy(ref(run, "layer_weights")))
+
+
+@pytest.mark.parametrize("run", [r for r in RUNS if "_w_" not in r])
+def test_graph_preprocessor_matches_reference(run):
+    x_raw, train_size = torch.from_numpy(ref(run, "x_raw")), torch.tensor(int(ref(run, "train_size")))
+    with torch.no_grad():
+        x = Preprocessor()(x_raw, train_size)
+    np.testing.assert_allclose(x.numpy(), ref(run, "x"), atol=1e-5)
+
+
+def test_graph_preprocessor_drops_constant_features():
+    """A feature constant on the train rows is dropped, per batch member, like preprocess() does."""
+    x_raw, _ = sample_task("wine", 30, 2, seed=4)
+    x_raw[:20, 0, 3] = 2.5  # constant on the train rows of member 0 only
+    x_raw[:20, 1, 0] = -1.0  # constant on the train rows of member 1 only
+    x_raw = torch.from_numpy(x_raw)
+    expected = torch.cat([preprocess(x_raw[:, b:b + 1], 20) for b in range(2)], dim=1)
+    with torch.no_grad():
+        x = Preprocessor()(x_raw, torch.tensor(20))
+    np.testing.assert_allclose(x.numpy(), expected.numpy(), atol=1e-5)
+
+
+@pytest.mark.parametrize("run", RUNS)
+def test_graph_from_raw_features(graph, run):
+    """The exported graph reproduces the paper's logits from raw features, and its readout is
+    TabPFNClassifier's: test rows, first num_classes logits, / temperature, softmax."""
+    train_size, num_classes = int(ref(run, "train_size")), int(ref(run, "y").max()) + 1
+    with torch.no_grad():
+        out = {k: v.numpy() for k, v in zip(OUTPUT_NAMES, graph(*graph_inputs(run)))}
+    np.testing.assert_allclose(out["final_logits"][train_size:], ref(run, "final_logits"), atol=ATOL)
+    for l in range(NUM_LAYERS):
+        np.testing.assert_allclose(out[f"layer_{l}_probe_logits"], ref(run, "probe_logits")[l], atol=ATOL)
+
+    y = ref(run, "y")
+    for prefix in [f"layer_{l}_probe" for l in range(NUM_LAYERS)] + ["final"]:
+        logits = torch.from_numpy(out[f"{prefix}_logits"][..., :num_classes])
+        expected = torch.softmax(logits / SOFTMAX_TEMPERATURE, -1).numpy()
+        np.testing.assert_allclose(out[f"{prefix}_probs"][..., :num_classes], expected, atol=1e-6, err_msg=prefix)
+        assert np.all(out[f"{prefix}_probs"][..., num_classes:] == 0)
+        np.testing.assert_array_equal(out[f"{prefix}_pred"], expected.argmax(-1))
+        test_rows = slice(train_size, None)
+        accuracy = (expected[test_rows].argmax(-1) == y[test_rows]).mean(axis=0)
+        np.testing.assert_allclose(out[f"{prefix}_accuracy"], accuracy, atol=1e-6, err_msg=prefix)
+
+
+def test_graph_accuracy_ignores_unknown_labels(graph):
+    """Test-row labels never reach the model, and -1 labels are left out of the accuracy."""
+    inputs = list(graph_inputs("iris"))
+    train_size = int(inputs[2])
+    with torch.no_grad():
+        out = dict(zip(OUTPUT_NAMES, graph(*inputs)))
+        inputs[1] = inputs[1].clone()
+        inputs[1][train_size:train_size + 5] = -1
+        out_unknown = dict(zip(OUTPUT_NAMES, graph(*inputs)))
+    np.testing.assert_array_equal(out_unknown["final_logits"].numpy(), out["final_logits"].numpy())
+    pred, y = out["final_pred"][train_size + 5:, 0].numpy(), inputs[1][train_size + 5:, 0].numpy()
+    np.testing.assert_allclose(out_unknown["final_accuracy"].numpy(), [(pred == y).mean()], atol=1e-6)
+
+
 @pytest.fixture(scope="module")
-def onnx_session(tmp_path_factory, hooked):
+def onnx_session(tmp_path_factory):
     ort = pytest.importorskip("onnxruntime")
     spec = tabpfn_v1.build()
     path = tmp_path_factory.mktemp("onnx") / "tabpfn_v1.onnx"
@@ -134,14 +206,18 @@ def onnx_session(tmp_path_factory, hooked):
     return ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
 
 
-@pytest.mark.parametrize("rows,train_size,batch", [(30, 12, 1), (80, 55, 3)])
-def test_onnx_matches_torch(onnx_session, hooked, rows, train_size, batch):
-    inputs = tabpfn_v1.sample_inputs(rows=rows, train_size=train_size, batch=batch, seed=7)
+@pytest.mark.parametrize("dataset,rows,train_size,batch",
+                         [("iris", 60, 50, 1), ("wine", 30, 12, 1), ("breast_cancer", 80, 55, 3)])
+def test_onnx_matches_torch(onnx_session, graph, dataset, rows, train_size, batch):
+    inputs = tabpfn_v1.sample_inputs(rows=rows, train_size=train_size, batch=batch, seed=7, dataset=dataset)
     inputs["layer_weights"] = torch.from_numpy(np.random.default_rng(0).uniform(0, 1.5, (NUM_LAYERS, 4)).astype(np.float32))
     with torch.no_grad():
-        expected = [t.numpy() for t in hooked(*inputs.values())]
+        expected = [t.numpy() for t in graph(*inputs.values())]
     got = onnx_session.run(list(OUTPUT_NAMES), {k: v.numpy() for k, v in inputs.items()})
     for name, a, b in zip(OUTPUT_NAMES, got, expected):
         assert a.shape == b.shape, name
+        if a.dtype.kind in "bi":  # used_features, pred
+            np.testing.assert_array_equal(a, b, err_msg=name)
+            continue
         # float32 drift grows with the tensor's scale (attn_scores reach a few hundred).
         np.testing.assert_allclose(a, b, atol=ATOL + 1e-5 * np.abs(b).max(), rtol=0, err_msg=name)

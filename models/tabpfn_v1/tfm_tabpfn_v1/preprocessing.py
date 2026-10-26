@@ -2,9 +2,14 @@
 # tabpfn/scripts/transformer_prediction_interface.py.
 # Copyright 2022 The University of Freiburg. Licensed under the Apache License, Version 2.0.
 """TabPFN v1 input preprocessing for the 'none' transform (no power/quantile transform,
-no ranking, no ensembling), normalized on the train rows only. Runs outside the ONNX graph."""
+no ranking, no ensembling), normalized on the train rows only.
+
+preprocess() follows the original step by step, one batch member at a time. Preprocessor is the
+same computation as an nn.Module for the ONNX graph."""
 import torch
-from torch import Tensor
+from torch import Tensor, nn
+
+from .model import train_row_mask
 
 
 def torch_masked_mean(x, mask, dim=0):
@@ -85,3 +90,70 @@ def preprocess(x: Tensor, train_size: int, max_features: int = 100) -> Tensor:
     x = remove_outliers(x, normalize_positions=train_size)
     x = normalize_by_used_features_f(x, x.shape[-1], max_features)
     return torch.nn.functional.pad(x, (0, max_features - x.shape[-1]))
+
+
+def masked_mean_std(x: Tensor, mask: Tensor) -> tuple[Tensor, Tensor]:
+    """torch_masked_mean / torch_masked_std over dim 0, with broadcasting instead of
+    repeat_interleave so the row count stays dynamic in ONNX."""
+    num = mask.sum(dim=0)
+    mean = torch.where(mask, x, torch.zeros_like(x)).sum(dim=0) / num
+    sq = torch.square(torch.where(mask, mean - x, torch.zeros_like(x)))
+    return mean, torch.sqrt(sq.sum(dim=0) / (num - 1))
+
+
+class Preprocessor(nn.Module):
+    """Graph version of preprocess() for all batch members at once. The train/test split is a
+    tensor applied as a mask, and the feature selection is a mask plus a gather, so the row
+    count, feature count and split stay dynamic in ONNX. Intermediates go through named
+    nn.Identity hook points.
+
+    Same steps and constants as preprocess(), except: a feature counts as constant when its
+    min equals its max over the non-NaN train values (torch.unique also counts NaNs as values),
+    and features beyond max_features are dropped instead of raising.
+    """
+
+    def __init__(self, max_features: int = 100, n_sigma: float = 4.0):
+        super().__init__()
+        self.max_features = max_features
+        self.n_sigma = n_sigma
+        self.normalized = nn.Identity()  # (rows, batch, F) normalized on train rows, clipped to ±100
+        self.used_features = nn.Identity()  # (batch, F) bool, False for features constant on train rows
+        self.outliers_removed = nn.Identity()  # (rows, batch, F) after remove_outliers
+        self.output = nn.Identity()  # (rows, batch, max_features) model input
+
+    def forward(self, x: Tensor, train_size: Tensor) -> Tensor:
+        """x: (rows, batch, F) raw, train rows first. Returns (rows, batch, max_features)."""
+        is_train = train_row_mask(x.shape[0], train_size, x.device)[:, None, None]
+
+        # normalize_data on the train rows
+        mean, std = masked_mean_std(x, is_train & ~torch.isnan(x))
+        x = self.normalized(torch.clip((x - mean) / (std + .000001), min=-100, max=100))
+
+        # features that are not constant on the train rows
+        train_values = is_train & ~torch.isnan(x)
+        hi = torch.where(train_values, x, torch.full_like(x, -torch.inf)).amax(dim=0)
+        lo = torch.where(train_values, x, torch.full_like(x, torch.inf)).amin(dim=0)
+        used = self.used_features(hi > lo)
+
+        # remove_outliers, per feature, so it can run before the selection
+        data_mean, data_std = masked_mean_std(x, train_values)
+        cut_off = data_std * self.n_sigma
+        inliers = train_values & (x <= data_mean + cut_off) & (x >= data_mean - cut_off)
+        data_mean, data_std = masked_mean_std(x, inliers)
+        cut_off = data_std * self.n_sigma
+        lower, upper = data_mean - cut_off, data_mean + cut_off
+        x = torch.maximum(-torch.log(1 + torch.abs(x)) + lower, x)
+        x = self.outliers_removed(torch.minimum(torch.log(1 + torch.abs(x)) + upper, x))
+
+        # normalize_by_used_features_f
+        num_used = used.sum(dim=-1).to(x.dtype)  # (batch,)
+        x = x / (num_used / self.max_features)[None, :, None]
+
+        # move the used features to the front in their original order and zero-pad: output
+        # slot j takes the feature whose rank among the used features is j
+        rank = torch.cumsum(used.long(), dim=-1) - 1  # (batch, F)
+        slots = torch.arange(self.max_features, device=x.device)
+        match = used[:, :, None] & (rank[:, :, None] == slots)  # (batch, F, max_features)
+        source = match.float().argmax(dim=1)  # (batch, max_features)
+        gathered = torch.gather(x, 2, source[None].expand(x.shape[0], -1, -1))
+        return self.output(torch.where(match.any(dim=1)[None], gathered, torch.zeros_like(gathered)))

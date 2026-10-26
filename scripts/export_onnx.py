@@ -59,8 +59,13 @@ def main() -> None:
         session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
         ort_outputs = session.run(spec.output_names, sample_inputs)
         # float32 drift grows with the tensor's scale, so the tolerance is 1e-4 + 1e-5 * max|tensor|.
-        worst = max((float(np.abs(a - b).max() / (1e-4 + 1e-5 * np.abs(b).max())), name)
-                    for name, a, b in zip(spec.output_names, ort_outputs, torch_outputs))
+        # Bool and integer outputs (masks, predicted classes) must match exactly.
+        def error(a, b):
+            if b.dtype.kind in "bi":
+                return float("inf") if np.any(a != b) else 0.0
+            return float(np.abs(a - b).max() / (1e-4 + 1e-5 * np.abs(b).max()))
+
+        worst = max((error(a, b), name) for name, a, b in zip(spec.output_names, ort_outputs, torch_outputs))
         print(f"worst |onnx - torch| / tolerance over {len(ort_outputs)} outputs: {worst[0]:.2f} ({worst[1]})")
         if worst[0] > 1:
             raise SystemExit(f"ONNX output {worst[1]} differs from torch by more than the tolerance")
