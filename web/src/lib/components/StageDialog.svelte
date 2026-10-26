@@ -1,8 +1,11 @@
 <script lang="ts">
 	// The enlarged view of one stage: the same renderer with room for every row and column. A stage
 	// with a breakdown shows its sub-steps instead, left to right, as wide row-aligned columns over
-	// the rows listed in the flow. A Q / K / V column shows its three matrices side by side.
-	import { flowColumns } from '#lib/flow.ts';
+	// the rows listed in the flow. A Q / K / V column shows its three matrices side by side, and an
+	// attention's probabilities are followed by what the flow leaves out (context, attention
+	// output) over every row, rows aligned, with arrows at the pinned row.
+	import { afterAttention, flowColumns } from '#lib/flow.ts';
+	import { heatmapSize } from '#lib/renderers/props.ts';
 	import { PER_HEAD, RENDERERS } from '#lib/renderers/index.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { lineHeight } from '#lib/layout.ts';
@@ -19,11 +22,18 @@
 		const column = section && flowColumns(section.stages).find((c) => c.id === app.expanded?.stage);
 		return column?.kind === 'qkv' ? [column.query, column.key, column.value] : null;
 	});
+	/** probabilities, context, attention output */
+	const attention = $derived(
+		section && stage?.kind === 'attention_probs' ? [stage, ...afterAttention(section.stages, stage)] : null
+	);
 	const heads = $derived(structure.layers.heads);
 	const perHead = $derived(qkv !== null || (!!stage && PER_HEAD.has(stage.kind)));
 	const BREAKDOWN_SCALE = 2.5;
 	/** three matrices side by side */
 	const QKV_SCALE = 0.3;
+	/** context and attention output next to the probability matrix */
+	const STEP_SCALE = 0.3;
+	const ARROW = 36;
 
 	$effect(() => {
 		const open = !!(stage || qkv);
@@ -32,7 +42,8 @@
 	});
 </script>
 
-<dialog bind:this={dialog} onclose={() => (app.expanded = null)} aria-labelledby="stage-dialog-title">
+<dialog bind:this={dialog} class:wide={!!attention} onclose={() => (app.expanded = null)}
+	aria-labelledby="stage-dialog-title">
 	{#if section && app.result && (stage || qkv)}
 		<header>
 			<div>
@@ -40,7 +51,7 @@
 					{section.title}{section.per_layer ? ` ${app.layer}` : ''} · {stage?.title ??
 						qkv!.map((s) => s.title).join(' / ')}
 				</h2>
-				{#if stage?.formula}<div class="formula">{stage.formula}</div>{/if}
+				{#if stage?.formula && !attention}<div class="formula">{stage.formula}</div>{/if}
 			</div>
 			{#if perHead}
 				<div class="pager">
@@ -66,6 +77,33 @@
 						</div>
 						<SubRenderer tensor={app.result.outputs[fill(sub.output, app.layer)]} stage={sub}
 							ctx={renderContext(app, true, QKV_SCALE)} />
+					</div>
+				{/each}
+			</div>
+		{:else if attention && attention.length > 1}
+			{@const rows = app.result.rows}
+			{@const height = heatmapSize(rows, rows).height}
+			{@const y = ((app.focus + 0.5) / rows) * height}
+			<p class="hint">
+				Each row's attention over the train rows, then what it gathers: the context (P · V, head {app.head}) and
+				the attention output (all heads), for every row. Hover a cell for its value; click a row to pin it.
+			</p>
+			<div class="attention" data-testid="attention-steps">
+				{#each attention as sub, i (sub.id)}
+					{@const SubRenderer = RENDERERS[sub.kind]}
+					{#if i > 0}
+						<svg class="row-arrow" width={ARROW} {height} style:grid-column={2 * i} aria-hidden="true">
+							<path d="M 2 {y} L {ARROW - 2} {y}" />
+							<path class="head" d="M {ARROW - 8} {y - 3.5} L {ARROW - 2} {y} L {ARROW - 8} {y + 3.5} z" />
+						</svg>
+					{/if}
+					<div class="step-head" style:grid-column={2 * i + 1}>
+						<div class="step-title">{sub.title}</div>
+						<div class="formula">{sub.formula}</div>
+					</div>
+					<div class="step" data-step={sub.id} style:grid-column={2 * i + 1}>
+						<SubRenderer tensor={app.result.outputs[fill(sub.output, app.layer)]} stage={sub}
+							ctx={renderContext(app, true, i === 0 ? 1 : STEP_SCALE)} />
 					</div>
 				{/each}
 			</div>
@@ -155,6 +193,35 @@
 		font-size: 12px;
 		color: var(--muted);
 		margin: 6px 0 12px;
+	}
+	dialog.wide {
+		max-width: min(1240px, calc(100vw - 32px));
+	}
+	.attention {
+		display: grid;
+		grid-template-rows: auto auto;
+		column-gap: 4px;
+		align-items: start;
+		overflow-x: auto;
+	}
+	.attention .step-head {
+		grid-row: 1;
+	}
+	.attention .step,
+	.row-arrow {
+		grid-row: 2;
+	}
+	.row-arrow {
+		overflow: visible;
+	}
+	.row-arrow path {
+		fill: none;
+		stroke: var(--series-1);
+		stroke-width: 1.5px;
+	}
+	.row-arrow .head {
+		fill: var(--series-1);
+		stroke: none;
 	}
 	.matrices {
 		display: flex;

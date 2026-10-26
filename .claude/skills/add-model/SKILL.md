@@ -78,7 +78,7 @@ uv run python scripts/publish_web.py
 cd web && npm run check && npm run test:e2e
 ```
 
-Usually nothing else. Only if an output is a new kind of tensor:
+Usually nothing else: the flow is derived from the structure (`web/src/lib/flow.ts`). With the operation kinds filled in, an attention gets the Q · K · V column (the query and key of `attention_scores`, the value of the matching `attention_context`), the scores and attention matrices with key arrows, and a dialog with context and attention output; `add_norm` stages get the residual arc from `x`. A model whose attention differs (e.g. attention over features instead of rows) needs its own kinds. Only if an output is a new kind of tensor:
 - add the kind (with its axes and input slots) to `KINDS` in `tfm_viz/structure.py` and to `Kind` (and new slots to `Slot`) in `web/src/lib/types.ts` (`tests/test_structure.py` checks they match), then map it in `web/src/lib/renderers/index.ts` (and `PER_HEAD` if it has a heads axis) - to an existing renderer if one fits, else a **generic** renderer named for the shape it draws, not the model (e.g. `FeatureAttention` for (batch, heads, features, features)), in `web/src/lib/renderers/<Name>.svelte` using the `viz/` primitives. It needs both modes (`ctx.large`): a row-aligned flow column built on `RowStrips` / `lib/layout.ts` lines (if it is not per row, span all rows instead, like `FeatureMask`: one stripe per feature), and the enlarged dialog;
 - a new section role needs a `SECTION_ROLES` / `SectionRole` entry and its `SECTION_VIEW` presentation;
 - a per-model Svelte layout is the last resort - discuss with the user first.

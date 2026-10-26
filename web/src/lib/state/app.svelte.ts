@@ -6,7 +6,7 @@
 import { loadDataset, loadIndex, loadManifest, modelUrl } from '#lib/data.ts';
 import { Engine } from '#lib/engine/engine.ts';
 import { buildFeeds } from '#lib/feeds.ts';
-import type { Dataset, Manifest, Tensors } from '#lib/types.ts';
+import type { Dataset, Manifest, Stage, Tensors } from '#lib/types.ts';
 import { SECTION_VIEW } from '#lib/view.ts';
 
 const DEBOUNCE_MS = 300;
@@ -56,6 +56,8 @@ export class App {
 	hover = $state<number | null>(null);
 	/** the row clicked last; null = the first test row */
 	pinned = $state<number | null>(null);
+	/** the stage whose view the row was pinned in, if any (e.g. the attention matrix: value arrows) */
+	pinnedFrom = $state.raw<Stage | null>(null);
 	/** sections shown as one summary column, by id */
 	collapsed = $state<Record<string, boolean>>({});
 	/** the stage shown enlarged, by section and stage id */
@@ -105,9 +107,11 @@ export class App {
 		return this.pinned !== null && this.pinned < rows ? this.pinned : trainSize;
 	}
 
-	/** Pin a row; clicking the pinned row again unpins it */
-	pick(row: number) {
-		this.pinned = this.pinned === row ? null : row;
+	/** Pin a row, in the view of stage `from` if given; clicking the pinned row again in the same place unpins it */
+	pick(row: number, from: Stage | null = null) {
+		const unpin = this.pinned === row && this.pinnedFrom === from;
+		this.pinned = unpin ? null : row;
+		this.pinnedFrom = unpin ? null : from;
 	}
 
 	/** Why the current input can't be run, or '' */

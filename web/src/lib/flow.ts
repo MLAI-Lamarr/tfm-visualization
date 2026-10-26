@@ -1,7 +1,9 @@
 /**
  * The flow's columns for a section, derived from the structure's dataflow: the query and key
  * feeding an attention's scores {query, key}, and the value feeding its context {probs, value},
- * share one column with three sub-strips per row. Every other stage is a column of its own.
+ * share one column with three sub-strips per row. An attention's context and what is computed
+ * only from it (the attention output) are not in the flow; the attention's dialog shows them.
+ * Every other stage is a column of its own.
  */
 import type { Stage } from '#lib/types.ts';
 
@@ -20,12 +22,22 @@ export function flowColumns(stages: Stage[]): FlowColumn[] {
 		);
 		if (query && key && value) groups.push({ kind: 'qkv', id: `qkv-${scores.id}`, query, key, value });
 	}
+	const hidden = new Set(stages.filter((s) => s.kind === 'attention_probs').flatMap((p) => afterAttention(stages, p)));
 	const out: FlowColumn[] = [];
-	for (const stage of stages) {
+	for (const stage of stages.filter((s) => !hidden.has(s))) {
 		const group = groups.find((g) => [g.query, g.key, g.value].includes(stage));
 		if (!group) out.push({ kind: 'stage', id: stage.id, stage });
 		else if (!out.includes(group)) out.push(group);
 	}
+	return out;
+}
+
+/** What follows an attention's probabilities outside the flow: its context and the stages computed only from it */
+export function afterAttention(stages: Stage[], probs: Stage): Stage[] {
+	const context = stages.find((s) => s.kind === 'attention_context' && s.inputs?.probs === probs.id);
+	if (!context) return [];
+	const out = [context];
+	for (const s of stages) if (out.some((o) => o.id === s.inputs?.from)) out.push(s);
 	return out;
 }
 

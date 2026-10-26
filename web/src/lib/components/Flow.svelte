@@ -19,6 +19,7 @@
 					class="band"
 					class:row={line.kind === 'row'}
 					class:test={line.kind === 'row' && line.row >= app.trainSize}
+					class:collapsed={line.kind === 'gap' && !line.expanded}
 					class:hovered={line.kind === 'row' && line.row === app.hover}
 					class:pinned={line.kind === 'row' && app.result !== null && line.row === app.focus}
 					style:height="{lineHeight(line)}px"
@@ -76,6 +77,12 @@
 		border-top: 1px solid var(--bg);
 		border-bottom: 1px solid var(--bg);
 		background: var(--band);
+	}
+	/* rows hidden in a collapsed gap: hatched, so the line reads as rows, not empty space */
+	.band.collapsed {
+		border-top: 1px dashed var(--border);
+		border-bottom: 1px dashed var(--border);
+		background: repeating-linear-gradient(135deg, var(--band) 0 3px, transparent 3px 7px);
 	}
 	.band.row.test {
 		background: var(--test-bg);

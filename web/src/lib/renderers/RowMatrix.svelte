@@ -18,7 +18,7 @@
 </script>
 
 {#if ctx.large}
-	<Heatmap {view} kind="diverging" {domain} {...heatmapSize(view.rows, view.cols)} splitRow={ctx.trainSize}
+	<Heatmap {view} kind="diverging" {domain} {...heatmapSize(view.rows, view.cols, ctx.scale)} splitRow={ctx.trainSize}
 		focus={focusMarks(ctx)} onpick={ctx.pick} {label} {describe} />
 	<ColorLegend kind="diverging" {domain} />
 {:else}

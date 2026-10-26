@@ -1,6 +1,7 @@
 <script lang="ts">
 	// A rows x cols matrix as one strip per listed row, aligned to the flow's lines: runs of
-	// consecutive rows share a heatmap, collapsed gaps and the train/test border become spacers.
+	// consecutive rows share a heatmap, the train/test border becomes a spacer and a collapsed gap a
+	// "⋮" for its hidden rows.
 	// With `rowSpan` > 1, the view has `rowSpan` stacked sub-strips (canvas rows) per row.
 	import { blocks, LAYOUT } from '#lib/layout.ts';
 	import type { RowLine } from '#lib/state/app.svelte.ts';
@@ -38,7 +39,9 @@
 <div class="strips" style:width="{width}px">
 	{#each parts as b}
 		{#if b.kind === 'space'}
-			<div style:height="{b.height}px"></div>
+			<div style:height="{b.height}px" class="space">
+				{#if b.hidden}<div class="hidden-rows" title="{b.hidden} rows hidden (expand them in the table)">⋮</div>{/if}
+			</div>
 		{:else}
 			{@const sub = rows(b.from, b.to)}
 			<Heatmap
@@ -66,5 +69,17 @@
 	.strips {
 		display: flex;
 		flex-direction: column;
+	}
+	.space {
+		display: flex;
+	}
+	.hidden-rows {
+		flex: 1;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		font-size: 12px;
+		line-height: 1;
+		color: var(--muted);
 	}
 </style>

@@ -23,14 +23,18 @@ export const HEADER_HEIGHT = LAYOUT.section + LAYOUT.part + LAYOUT.arc + LAYOUT.
 
 export const lineHeight = (line: RowLine) => (line.kind === 'border' ? LAYOUT.split : LAYOUT.row);
 
-/** Lines grouped for drawing: runs of consecutive rows, and spacers for everything else */
-export type Block = { kind: 'space'; height: number } | { kind: 'rows'; from: number; to: number };
+/** Lines grouped for drawing: runs of consecutive rows, and spacers for everything else (`hidden`:
+ * the number of rows a collapsed gap stands for) */
+export type Block = { kind: 'space'; height: number; hidden?: number } | { kind: 'rows'; from: number; to: number };
 
 export function blocks(lines: RowLine[]): Block[] {
 	const out: Block[] = [];
 	for (const line of lines) {
 		const last = out.at(-1);
-		if (line.kind !== 'row') out.push({ kind: 'space', height: lineHeight(line) });
+		if (line.kind !== 'row') {
+			const hidden = line.kind === 'gap' && !line.expanded ? line.count : undefined;
+			out.push({ kind: 'space', height: lineHeight(line), hidden });
+		}
 		else if (last?.kind === 'rows' && last.to === line.row) last.to += 1;
 		else out.push({ kind: 'rows', from: line.row, to: line.row + 1 });
 	}

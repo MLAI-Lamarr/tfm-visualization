@@ -11,7 +11,8 @@ export function renderContext(app: App, large: boolean, scale = 1): RenderContex
 		focus: app.focus,
 		hover: app.hover,
 		lines: app.rowLines,
-		pick: (row) => app.pick(row),
+		pick: (row, from) => app.pick(row, from),
+		pinnedFrom: app.pinnedFrom,
 		setHover: (row) => (app.hover = row),
 		large,
 		scale

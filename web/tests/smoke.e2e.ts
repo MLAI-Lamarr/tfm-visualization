@@ -21,11 +21,11 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await page.goto('/');
 	let version = await waitForResult(page);
 	expect(await page.evaluate(() => crossOriginIsolated)).toBe(true); // multi-threaded onnxruntime
-	// one flow column per structure stage (Q, K, V share one), with one layer and one head shown;
-	// Preprocessing starts collapsed to its output
-	await expect(page.locator('.stage')).toHaveCount(11);
+	// one flow column per structure stage (Q, K, V share one; context and attention output are only
+	// in the attention dialog), with one layer and one head shown; Preprocessing starts collapsed
+	await expect(page.locator('.stage')).toHaveCount(9);
 	await page.getByRole('button', { name: 'Expand Preprocessing' }).click();
-	await expect(page.locator('.stage')).toHaveCount(14);
+	await expect(page.locator('.stage')).toHaveCount(12);
 	await expect(page.locator('[data-section]')).toHaveCount(4);
 	// preprocessing, embedding, attention, MLP, prediction, logit lens
 	await expect(page.locator('[data-part]')).toHaveCount(6);
@@ -34,7 +34,25 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await expect(page.locator('[data-section="layer"] .stage')).toHaveCount(1);
 	await expect(page.locator('.arc')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Expand Layer' }).click();
-	await expect(page.locator('[data-section="layer"] .stage')).toHaveCount(8);
+	await expect(page.locator('[data-section="layer"] .stage')).toHaveCount(6);
+	// the scores matrix: an arrow from each listed train row's K (rows 40-49), one from the brace for
+	// the collapsed rows 0-39 and one from the first test row's Q, into that row; the attention
+	// matrix: one softmax arrow
+	const scores = page.locator('[data-stage="scores"]');
+	await expect(scores.locator('.arrow')).toHaveCount(11);
+	await expect(scores.locator('.brace')).toHaveCount(1);
+	await expect(scores.locator('.query')).toHaveCount(1); // from the first test row's Q sub-strip
+	await expect(page.locator('[data-stage="probs"] .link text')).toHaveText('softmax');
+	await expect(page.locator('[data-stage="scores"] .headline')).toHaveText('Q K Matrix');
+	await expect(page.locator('[data-stage="probs"] .headline')).toHaveText('Attention Matrix');
+	// a click in the attention matrix pins the row and adds the value arrows (around the top of the
+	// scores matrix); pinning anywhere else removes them. 320 px for 60 rows: row 52 is at y = 52.5 · 320 / 60
+	await expect(scores.locator('svg.value')).toHaveCount(0);
+	await page.locator('[data-stage="probs"] canvas').click({ position: { x: 20, y: 280 } });
+	await expect(scores.locator('svg.value .arrow')).toHaveCount(11);
+	await page.getByRole('button', { name: 'Pin row 53' }).click();
+	await expect(scores.locator('svg.value')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Pin row 53' }).click(); // unpin
 	await expect(page.getByRole('button', { name: 'Collapse Embedding' })).toHaveCount(0); // one stage: nothing to collapse
 	await page.getByRole('button', { name: 'Collapse Prediction' }).click();
 	await expect(page.locator('[data-col="logit-lens"]')).toHaveCount(0);
@@ -72,6 +90,9 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await page.locator('[data-stage="probs"] .title').click();
 	await expect(page.getByRole('dialog')).toContainText('Layer 6 · Attention');
 	await expect(page.getByRole('dialog')).toContainText('Head 3 / 3');
+	// probabilities, then context and attention output over every row, joined at the pinned row
+	await expect(page.getByTestId('attention-steps').locator('[data-step]')).toHaveCount(3);
+	await expect(page.getByTestId('attention-steps').locator('.row-arrow')).toHaveCount(2);
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('dialog')).toBeHidden();
 
@@ -120,7 +141,8 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await page.getByRole('button', { name: 'Run' }).click();
 	version = await waitForResult(page, version);
 
-	// dragging the border down by three rows
+	// dragging the border down by three rows (earlier clicks may have scrolled the flow sideways)
+	await split.scrollIntoViewIfNeeded();
 	const box = (await split.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 	await page.mouse.down();

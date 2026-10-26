@@ -13,8 +13,10 @@ export interface RenderContext {
 	hover: number | null;
 	/** the rows listed in the flow, with gaps and the border; flow columns align to them */
 	lines: RowLine[];
-	/** pin a row */
-	pick: (row: number) => void;
+	/** pin a row, in the view of stage `from` if given */
+	pick: (row: number, from?: Stage) => void;
+	/** the stage whose view the pinned row was clicked in */
+	pinnedFrom: Stage | null;
 	setHover: (row: number | null) => void;
 	/** flow column (false) or enlarged dialog (true) */
 	large: boolean;
@@ -53,6 +55,6 @@ export const stripProps = (ctx: RenderContext) => ({
 	lines: ctx.lines,
 	focus: ctx.focus,
 	hover: ctx.hover,
-	onpick: ctx.pick,
+	onpick: (row: number) => ctx.pick(row),
 	onhover: ctx.setHover
 });
