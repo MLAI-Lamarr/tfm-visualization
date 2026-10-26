@@ -1,7 +1,8 @@
 <script lang="ts">
 	// The enlarged view of one stage: the same renderer with room for every row and column. A stage
 	// with a breakdown shows its sub-steps instead, left to right, as wide row-aligned columns over
-	// the rows listed in the flow.
+	// the rows listed in the flow. A Q / K / V column shows its three matrices side by side.
+	import { flowColumns } from '#lib/flow.ts';
 	import { PER_HEAD, RENDERERS } from '#lib/renderers/index.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { lineHeight } from '#lib/layout.ts';
@@ -14,26 +15,34 @@
 	const structure = $derived(app.manifest!.structure);
 	const section = $derived(structure.sections.find((s) => s.id === app.expanded?.section));
 	const stage = $derived(section?.stages.find((s) => s.id === app.expanded?.stage));
+	const qkv = $derived.by(() => {
+		const column = section && flowColumns(section.stages).find((c) => c.id === app.expanded?.stage);
+		return column?.kind === 'qkv' ? [column.query, column.key, column.value] : null;
+	});
 	const heads = $derived(structure.layers.heads);
+	const perHead = $derived(qkv !== null || (!!stage && PER_HEAD.has(stage.kind)));
 	const BREAKDOWN_SCALE = 2.5;
+	/** three matrices side by side */
+	const QKV_SCALE = 0.3;
 
 	$effect(() => {
-		if (stage && !dialog.open) dialog.showModal();
-		else if (!stage && dialog.open) dialog.close();
+		const open = !!(stage || qkv);
+		if (open && !dialog.open) dialog.showModal();
+		else if (!open && dialog.open) dialog.close();
 	});
 </script>
 
 <dialog bind:this={dialog} onclose={() => (app.expanded = null)} aria-labelledby="stage-dialog-title">
-	{#if stage && section && app.result}
-		{@const Renderer = RENDERERS[stage.kind]}
+	{#if section && app.result && (stage || qkv)}
 		<header>
 			<div>
 				<h2 id="stage-dialog-title">
-					{section.title}{section.per_layer ? ` ${app.layer}` : ''} · {stage.title}
+					{section.title}{section.per_layer ? ` ${app.layer}` : ''} · {stage?.title ??
+						qkv!.map((s) => s.title).join(' / ')}
 				</h2>
-				{#if stage.formula}<div class="formula">{stage.formula}</div>{/if}
+				{#if stage?.formula}<div class="formula">{stage.formula}</div>{/if}
 			</div>
-			{#if PER_HEAD.has(stage.kind)}
+			{#if perHead}
 				<div class="pager">
 					<button aria-label="Previous head" disabled={app.head === 0} onclick={() => (app.head -= 1)}>‹</button>
 					<span>Head {app.head} / {heads - 1}</span>
@@ -42,7 +51,25 @@
 			{/if}
 			<button class="close" aria-label="Close" onclick={() => dialog.close()}>✕</button>
 		</header>
-		{#if stage.breakdown}
+		{#if qkv}
+			<p class="hint">
+				Every row's {qkv.map((s) => s.title.toLowerCase()).join(', ')} for head {app.head}. Hover a cell for its value;
+				click a row to pin it.
+			</p>
+			<div class="matrices" data-testid="qkv">
+				{#each qkv as sub (sub.id)}
+					{@const SubRenderer = RENDERERS[sub.kind]}
+					<div class="step" data-step={sub.id}>
+						<div class="step-head">
+							<div class="step-title">{sub.title}</div>
+							<div class="formula">{sub.formula}</div>
+						</div>
+						<SubRenderer tensor={app.result.outputs[fill(sub.output, app.layer)]} stage={sub}
+							ctx={renderContext(app, true, QKV_SCALE)} />
+					</div>
+				{/each}
+			</div>
+		{:else if stage?.breakdown}
 			<p class="hint">
 				Each step for the rows listed in the flow (expand rows in the table to see more). Hover a value; click a
 				row to pin it.
@@ -69,7 +96,8 @@
 					</div>
 				{/each}
 			</div>
-		{:else}
+		{:else if stage}
+			{@const Renderer = RENDERERS[stage.kind]}
 			<p class="hint">
 				Hover a cell for its value. Click a row to pin it (▸ marks the pinned row); the line marks the split
 				between train rows (above / left) and test rows.
@@ -127,6 +155,12 @@
 		font-size: 12px;
 		color: var(--muted);
 		margin: 6px 0 12px;
+	}
+	.matrices {
+		display: flex;
+		gap: 20px;
+		align-items: flex-start;
+		overflow-x: auto;
 	}
 	.body {
 		display: grid;

@@ -18,7 +18,7 @@ export interface RenderContext {
 	setHover: (row: number | null) => void;
 	/** flow column (false) or enlarged dialog (true) */
 	large: boolean;
-	/** width factor for flow columns (wider in a breakdown) */
+	/** width factor: flow columns (wider in a breakdown), or the enlarged heatmap's maximum width */
 	scale: number;
 }
 
@@ -39,9 +39,13 @@ export const focusMarks = (ctx: RenderContext) => [{ row: ctx.focus, label: '▸
 /** Width of a flow column showing `cols` values per row: narrow matrices get room per value. */
 export const stripWidth = (cols: number, ctx: RenderContext) => (cols <= 1 ? 10 : cols <= 6 ? cols * 8 : 40) * ctx.scale;
 
-/** Heatmap size in the enlarged dialog: room for every row and column. */
-export function heatmapSize(rows: number, cols: number) {
-	return { width: Math.min(880, Math.max(240, cols * 8)), height: Math.min(560, Math.max(240, rows * 8)) };
+/** Heatmap size in the enlarged dialog: room for every row and column, up to 880 px · scale wide. */
+export function heatmapSize(rows: number, cols: number, scale = 1) {
+	const maxWidth = 880 * scale;
+	return {
+		width: Math.min(maxWidth, Math.max(Math.min(240, maxWidth), cols * 8)),
+		height: Math.min(560, Math.max(240, rows * 8))
+	};
 }
 
 /** Props RowStrips takes from the context */

@@ -21,11 +21,11 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await page.goto('/');
 	let version = await waitForResult(page);
 	expect(await page.evaluate(() => crossOriginIsolated)).toBe(true); // multi-threaded onnxruntime
-	// one flow column per structure stage, with one layer and one head shown; Preprocessing starts
-	// collapsed to its output
-	await expect(page.locator('.stage')).toHaveCount(13);
+	// one flow column per structure stage (Q, K, V share one), with one layer and one head shown;
+	// Preprocessing starts collapsed to its output
+	await expect(page.locator('.stage')).toHaveCount(11);
 	await page.getByRole('button', { name: 'Expand Preprocessing' }).click();
-	await expect(page.locator('.stage')).toHaveCount(16);
+	await expect(page.locator('.stage')).toHaveCount(14);
 	await expect(page.locator('[data-section]')).toHaveCount(4);
 	// preprocessing, embedding, attention, MLP, prediction, logit lens
 	await expect(page.locator('[data-part]')).toHaveCount(6);
@@ -34,7 +34,7 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await expect(page.locator('[data-section="layer"] .stage')).toHaveCount(1);
 	await expect(page.locator('.arc')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Expand Layer' }).click();
-	await expect(page.locator('[data-section="layer"] .stage')).toHaveCount(10);
+	await expect(page.locator('[data-section="layer"] .stage')).toHaveCount(8);
 	await expect(page.getByRole('button', { name: 'Collapse Embedding' })).toHaveCount(0); // one stage: nothing to collapse
 	await page.getByRole('button', { name: 'Collapse Prediction' }).click();
 	await expect(page.locator('[data-col="logit-lens"]')).toHaveCount(0);
@@ -65,6 +65,10 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 		await page.getByRole('button', { name: 'Next head' }).click();
 		await expect(page.getByTestId('head')).toHaveText(`Head ${head} / 3`);
 	}
+	await page.locator('[data-stage="qkv-scores"] .title').click();
+	await expect(page.getByRole('dialog')).toContainText('Layer 6 · Query / Key / Value');
+	await expect(page.getByTestId('qkv').locator('canvas')).toHaveCount(3);
+	await page.keyboard.press('Escape');
 	await page.locator('[data-stage="probs"] .title').click();
 	await expect(page.getByRole('dialog')).toContainText('Layer 6 · Attention');
 	await expect(page.getByRole('dialog')).toContainText('Head 3 / 3');
@@ -120,7 +124,7 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	const box = (await split.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 	await page.mouse.down();
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 3 * 26, { steps: 6 });
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 3 * 36, { steps: 6 });
 	await page.mouse.up();
 	await expect(page.getByTestId('split')).toHaveText('52 train · 8 test');
 	await page.getByRole('button', { name: 'Run' }).click();

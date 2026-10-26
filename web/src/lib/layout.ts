@@ -6,7 +6,7 @@
 import type { RowLine } from '#lib/state/app.svelte.ts';
 
 export const LAYOUT = {
-	row: 26, // a row, or a collapsed gap line
+	row: 36, // a row (tall enough for three sub-strips), or a collapsed gap line
 	split: 16, // the train/test border
 	section: 30, // section titles (Preprocessing, Layer 3, ...)
 	part: 22, // part titles (Attention, MLP) and head pager

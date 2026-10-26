@@ -1,6 +1,7 @@
 <script lang="ts">
 	// A rows x cols matrix as one strip per listed row, aligned to the flow's lines: runs of
 	// consecutive rows share a heatmap, collapsed gaps and the train/test border become spacers.
+	// With `rowSpan` > 1, the view has `rowSpan` stacked sub-strips (canvas rows) per row.
 	import { blocks, LAYOUT } from '#lib/layout.ts';
 	import type { RowLine } from '#lib/state/app.svelte.ts';
 	import type { MatrixView } from '#lib/tensor.ts';
@@ -15,18 +16,22 @@
 		lines: RowLine[];
 		focus: number;
 		hover: number | null;
-		describe: (r: number, c: number, value: number) => string[];
+		describe: (r: number, c: number, value: number, sub: number) => string[];
+		rowSpan?: number;
 		onpick: (row: number) => void;
 		onhover: (row: number | null) => void;
 		label: string;
 	}
 
-	let { view, kind, domain, width, lines, focus, hover, describe, onpick, onhover, label }: Props = $props();
+	let { view, kind, domain, width, lines, focus, hover, describe, rowSpan = 1, onpick, onhover, label }: Props =
+		$props();
 
-	const parts = $derived(blocks(lines).filter((b) => b.kind === 'space' || b.from < view.rows));
+	const count = $derived(view.rows / rowSpan);
+	const parts = $derived(blocks(lines).filter((b) => b.kind === 'space' || b.from < count));
 
 	function rows(from: number, to: number): MatrixView {
-		return { rows: Math.min(to, view.rows) - from, cols: view.cols, get: (r, c) => view.get(r + from, c) };
+		const offset = from * rowSpan;
+		return { rows: (Math.min(to, count) - from) * rowSpan, cols: view.cols, get: (r, c) => view.get(r + offset, c) };
 	}
 </script>
 
@@ -41,13 +46,14 @@
 				{kind}
 				{domain}
 				{width}
-				height={sub.rows * LAYOUT.row}
+				height={(sub.rows / rowSpan) * LAYOUT.row}
 				separateRows
+				{rowSpan}
 				focus={[
 					{ row: focus - b.from },
 					...(hover !== null && hover !== focus ? [{ row: hover - b.from, hover: true }] : [])
 				]}
-				describe={(r, c, v) => describe(r + b.from, c, v)}
+				describe={(r, c, v, s) => describe(r + b.from, c, v, s)}
 				onpick={(r) => onpick(r + b.from)}
 				onhoverrow={(r) => onhover(r === null ? null : r + b.from)}
 				label={`${label}, rows ${b.from}–${b.to - 1}`}

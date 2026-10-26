@@ -1,15 +1,18 @@
 <script lang="ts">
 	// One header group of the flow (a section of the structure): its title (with the layer pager for
-	// per-layer sections), its parts (consecutive stages with the same `part`; a part with
-	// per-head stages gets the head pager), the residual arcs and the stage columns. Collapsed, it
+	// per-layer sections), its parts (consecutive columns with the same `part`; a part with
+	// per-head columns gets the head pager), the residual arcs and the columns (lib/flow.ts: one per
+	// stage, Q / K / V of an attention share one). Collapsed, it
 	// shows only its last stage (its output) and no logit lens; sections where that changes nothing
 	// get no toggle. With a logit lens (SECTION_VIEW), a last part shows every layer's probe prediction per row.
+	import { flowColumns, leadStage, type FlowColumn } from '#lib/flow.ts';
 	import { LAYOUT } from '#lib/layout.ts';
 	import { PER_HEAD } from '#lib/renderers/index.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
-	import type { Section, Stage } from '#lib/types.ts';
+	import type { Section } from '#lib/types.ts';
 	import { SECTION_VIEW } from '#lib/view.ts';
 	import LogitLensColumn from './LogitLensColumn.svelte';
+	import QkvColumn from './QkvColumn.svelte';
 	import StageColumn from './StageColumn.svelte';
 
 	let { app, section }: { app: App; section: Section } = $props();
@@ -19,14 +22,15 @@
 	const collapsible = $derived(section.stages.length > 1 || logitLens);
 	const collapsed = $derived(collapsible && !!app.collapsed[section.id]);
 	const parts = $derived.by(() => {
-		const out: { title: string; stages: Stage[] }[] = [];
-		for (const stage of collapsed ? section.stages.slice(-1) : section.stages) {
-			const title = stage.part ?? '';
+		const out: { title: string; columns: FlowColumn[] }[] = [];
+		for (const column of flowColumns(collapsed ? section.stages.slice(-1) : section.stages)) {
+			const title = leadStage(column).part ?? '';
 			const last = out.at(-1);
-			if (last && (collapsed || last.title === title)) last.stages.push(stage);
-			else out.push({ title, stages: [stage] });
+			if (last && (collapsed || last.title === title)) last.columns.push(column);
+			else out.push({ title, columns: [column] });
 		}
-		return out.map((p) => ({ ...p, perHead: p.stages.some((s) => PER_HEAD.has(s.kind)) }));
+		const perHead = (c: FlowColumn) => c.kind === 'qkv' || PER_HEAD.has(c.stage.kind);
+		return out.map((p) => ({ ...p, perHead: p.columns.some(perHead) }));
 	});
 
 	// Column positions, measured after layout, for the residual arcs
@@ -100,8 +104,12 @@
 					{/if}
 				</div>
 				<div class="columns" style:margin-top="{ARC}px">
-					{#each part.stages as stage (stage.id)}
-						<StageColumn {app} {section} {stage} />
+					{#each part.columns as column (column.id)}
+						{#if column.kind === 'qkv'}
+							<QkvColumn {app} {section} {column} />
+						{:else}
+							<StageColumn {app} {section} stage={column.stage} />
+						{/if}
 					{/each}
 				</div>
 			</div>
