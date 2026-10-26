@@ -21,8 +21,11 @@ export interface RunResult {
 	rows: number;
 }
 
-/** A line of the collapsed row list: a row, or the collapsed (or expanded) rest of one side */
-export type RowLine = { kind: 'row'; row: number } | { kind: 'gap'; side: 'train' | 'test'; count: number; expanded: boolean };
+/** A line of the collapsed row list: a row, the train/test border, or the collapsed (or expanded) rest of one side */
+export type RowLine =
+	| { kind: 'row'; row: number }
+	| { kind: 'border' }
+	| { kind: 'gap'; side: 'train' | 'test'; count: number; expanded: boolean };
 
 export class App {
 	manifest = $state.raw<Manifest | null>(null);
@@ -48,8 +51,10 @@ export class App {
 	// What the flow view shows
 	layer = $state(0);
 	head = $state(0);
-	private focusTrainRow = $state(-1);
-	private focusTestRow = $state(-1);
+	/** the row under the pointer, anywhere in the flow */
+	hover = $state<number | null>(null);
+	/** the row clicked last; null = the first test row */
+	pinned = $state<number | null>(null);
 	/** the stage shown enlarged, by section and stage id */
 	expanded = $state<{ section: string; stage: string } | null>(null);
 
@@ -81,7 +86,9 @@ export class App {
 			lines.push({ kind: 'gap', side: 'train', count: first, expanded: this.expandedTrain });
 			if (this.expandedTrain) range(0, first);
 		}
-		range(first, last);
+		range(first, this.trainSize);
+		lines.push({ kind: 'border' });
+		range(this.trainSize, last);
 		if (last < n) {
 			if (this.expandedTest) range(last, n);
 			lines.push({ kind: 'gap', side: 'test', count: n - last, expanded: this.expandedTest });
@@ -89,23 +96,15 @@ export class App {
 		return lines;
 	}
 
-	/** The focused train row, valid for the latest result (default: the last train row) */
-	get focusTrain() {
-		const trainSize = this.result?.trainSize ?? 1;
-		return this.focusTrainRow >= 0 && this.focusTrainRow < trainSize ? this.focusTrainRow : trainSize - 1;
-	}
-
-	/** The focused test row, valid for the latest result (default: the first test row) */
-	get focusTest() {
+	/** The focused row: the pinned one, else the first test row of the latest result */
+	get focus() {
 		const { trainSize, rows } = this.result ?? { trainSize: 0, rows: 1 };
-		return this.focusTestRow >= trainSize && this.focusTestRow < rows ? this.focusTestRow : trainSize;
+		return this.pinned !== null && this.pinned < rows ? this.pinned : trainSize;
 	}
 
-	/** Focus a row of the latest result: train rows become the focused train row, test rows the test row */
+	/** Pin a row; clicking the pinned row again unpins it */
 	pick(row: number) {
-		if (!this.result) return;
-		if (row < this.result.trainSize) this.focusTrainRow = row;
-		else this.focusTestRow = row;
+		this.pinned = this.pinned === row ? null : row;
 	}
 
 	/** Why the current input can't be run, or '' */

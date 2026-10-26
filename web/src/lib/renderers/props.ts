@@ -1,3 +1,4 @@
+import type { RowLine } from '#lib/state/app.svelte.ts';
 import type { Stage, TensorData } from '#lib/types.ts';
 
 /** Where and how a stage is shown; the same for every renderer. */
@@ -6,11 +7,16 @@ export interface RenderContext {
 	classNames: string[];
 	featureNames: string[];
 	head: number;
-	focusTrain: number;
-	focusTest: number;
-	/** make a row the focused train or test row */
+	/** the pinned row (or the first test row) */
+	focus: number;
+	/** the row under the pointer */
+	hover: number | null;
+	/** the rows listed in the flow, with gaps and the border; flow columns align to them */
+	lines: RowLine[];
+	/** pin a row */
 	pick: (row: number) => void;
-	/** compact card or enlarged dialog */
+	setHover: (row: number | null) => void;
+	/** flow column (false) or enlarged dialog (true) */
 	large: boolean;
 }
 
@@ -22,13 +28,22 @@ export interface RendererProps {
 
 export const rowName = (r: number, ctx: RenderContext) => `Row ${r} (${r < ctx.trainSize ? 'train' : 'test'})`;
 
-export const focusMarks = (ctx: RenderContext) => [
-	{ row: ctx.focusTrain, label: 'tr' },
-	{ row: ctx.focusTest, label: 'te' }
-];
+/** The pinned row's mark in enlarged views */
+export const focusMarks = (ctx: RenderContext) => [{ row: ctx.focus, label: '▸' }];
 
-/** Heatmap size: compact cards are fixed; enlarged views give each row and column room. */
-export function heatmapSize(rows: number, cols: number, ctx: RenderContext) {
-	if (!ctx.large) return { width: 150, height: 120 };
+/** Width of a flow column showing `cols` values per row: narrow matrices get room per value. */
+export const stripWidth = (cols: number) => (cols <= 1 ? 10 : cols <= 6 ? cols * 8 : 40);
+
+/** Heatmap size in the enlarged dialog: room for every row and column. */
+export function heatmapSize(rows: number, cols: number) {
 	return { width: Math.min(880, Math.max(240, cols * 8)), height: Math.min(560, Math.max(240, rows * 8)) };
 }
+
+/** Props RowStrips takes from the context */
+export const stripProps = (ctx: RenderContext) => ({
+	lines: ctx.lines,
+	focus: ctx.focus,
+	hover: ctx.hover,
+	onpick: ctx.pick,
+	onhover: ctx.setHover
+});

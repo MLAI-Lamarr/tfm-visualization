@@ -1,7 +1,9 @@
 <script lang="ts">
-	import FlowView from '#lib/components/FlowView.svelte';
-	import InputTable from '#lib/components/InputTable.svelte';
+	import Flow from '#lib/components/Flow.svelte';
+	import LayerNavigator from '#lib/components/LayerNavigator.svelte';
 	import RunBar from '#lib/components/RunBar.svelte';
+	import SampleControls from '#lib/components/SampleControls.svelte';
+	import { layoutStyle } from '#lib/layout.ts';
 	import { App } from '#lib/state/app.svelte.ts';
 	import Tooltip from '#lib/viz/Tooltip.svelte';
 
@@ -14,15 +16,14 @@
 	{#if app.manifest}<span class="model">{app.manifest.model} · {app.dataset?.name}</span>{/if}
 </header>
 
-<main>
-	<div class="controls"><RunBar {app} /></div>
+<main style={layoutStyle}>
+	<div class="controls">
+		{#if app.dataset}<SampleControls {app} />{/if}
+		<RunBar {app} />
+	</div>
 	{#if app.dataset && app.manifest}
-		<div class="layout">
-			<div class="input"><InputTable {app} /></div>
-			<div class="output">
-				{#if app.result}<FlowView {app} />{/if}
-			</div>
-		</div>
+		<Flow {app} />
+		{#if app.result}<div class="summary"><LayerNavigator {app} /></div>{/if}
 	{/if}
 </main>
 <Tooltip />
@@ -45,14 +46,14 @@
 	main {
 		padding: 8px 16px 32px;
 	}
-	.layout {
-		display: grid;
-		grid-template-columns: auto minmax(0, 1fr);
+	.controls {
+		display: flex;
+		align-items: center;
 		gap: 24px;
+		margin-bottom: 8px;
 	}
-	@media (max-width: 900px) {
-		.layout {
-			grid-template-columns: minmax(0, 1fr);
-		}
+	.summary {
+		margin-top: 16px;
+		max-width: 720px;
 	}
 </style>

@@ -8,9 +8,11 @@ export function renderContext(app: App, large: boolean): RenderContext {
 		classNames: app.dataset!.class_names,
 		featureNames: app.dataset!.feature_names,
 		head: app.head,
-		focusTrain: app.focusTrain,
-		focusTest: app.focusTest,
+		focus: app.focus,
+		hover: app.hover,
+		lines: app.rowLines,
 		pick: (row) => app.pick(row),
+		setHover: (row) => (app.hover = row),
 		large
 	};
 }

@@ -21,9 +21,12 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await page.goto('/');
 	let version = await waitForResult(page);
 	expect(await page.evaluate(() => crossOriginIsolated)).toBe(true); // multi-threaded onnxruntime
-	// one card per view-spec stage, with one layer and one head shown
+	// one flow column per view-spec stage, with one layer and one head shown
 	await expect(page.locator('.stage')).toHaveCount(16);
-	await expect(page.locator('.stage').filter({ has: page.locator('canvas, ul') })).toHaveCount(16);
+	await expect(page.locator('[data-section]')).toHaveCount(4);
+	await expect(page.locator('[data-part]')).toHaveCount(5); // preprocessing, embedding, attention, MLP, prediction
+	await expect(page.locator('.arc')).toHaveCount(2); // residual arcs into both add & norm columns
+
 	// the table: 5 rows on each side of the border, the rest collapsed
 	await expect(page.getByTestId('split')).toHaveText('50 train · 10 test');
 	await expect(page.locator('td.pred').filter({ hasText: /\w/ })).toHaveCount(5);
@@ -37,24 +40,32 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await page.getByRole('button', { name: '… 3' }).click();
 	await expect(page.locator('thead th.num')).toHaveCount(4);
 
-	// navigation: layer pager, head stack, enlarged stage, row focus
+	// navigation: layer pager (header and logit-lens summary), head pager, enlarged stage
 	await page.getByRole('button', { name: 'Layer 5' }).click();
 	await expect(page.getByTestId('layer')).toHaveText('Layer 5 / 11');
 	await expect(page.locator('[data-section="layer"] h2')).toHaveText('Layer 5');
 	await page.getByRole('button', { name: 'Next layer' }).click();
 	await expect(page.getByTestId('layer')).toHaveText('Layer 6 / 11');
-	await page.getByRole('button', { name: 'Next head' }).first().click();
-	await expect(page.getByTestId('head')).toHaveText('Head 1 / 3');
-	await page.getByRole('button', { name: 'Head 3', exact: true }).click();
-	await expect(page.getByTestId('head')).toHaveText('Head 3 / 3');
+	for (const head of [1, 2, 3]) {
+		await page.getByRole('button', { name: 'Next head' }).click();
+		await expect(page.getByTestId('head')).toHaveText(`Head ${head} / 3`);
+	}
 	await page.locator('[data-stage="probs"] .title').click();
 	await expect(page.getByRole('dialog')).toContainText('Layer 6 · Attention');
 	await expect(page.getByRole('dialog')).toContainText('Head 3 / 3');
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('dialog')).toBeHidden();
+
+	// hover highlights the row across the flow; click pins it
+	await page.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'Pin row 53' }) }).hover();
+	await expect(page.locator('.band.hovered')).toHaveCount(1);
 	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 50');
-	await page.locator('td.index button').filter({ hasText: /^52/ }).click();
+	await page.getByRole('button', { name: 'Pin row 52' }).click();
 	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 52');
+	await page.getByRole('button', { name: 'Pin row 47' }).click();
+	await expect(page.getByTestId('accuracy-caption')).toContainText('Train row 47');
+	await page.getByRole('button', { name: 'Pin row 47' }).click(); // unpin: back to the first test row
+	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 50');
 
 	// live mode: resampling reruns the model
 	await page.getByRole('button', { name: 'Resample' }).click();

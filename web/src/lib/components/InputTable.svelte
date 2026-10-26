@@ -2,7 +2,8 @@
 	// The input rows, read-only: BORDER_ROWS on each side of the train/test border, the rest
 	// collapsed into expandable lines; the first feature, the others collapsed into "…"; the label
 	// y and, for test rows, the prediction ŷ. Drag the border (or use the arrow keys on it) to
-	// move the split.
+	// move the split. Its lines are the flow's lines, so every stage column aligns to its rows.
+	// Click a row's index to pin it.
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { at } from '#lib/tensor.ts';
 	import { classColor } from '#lib/viz/colors.ts';
@@ -49,17 +50,6 @@
 
 <svelte:window onpointermove={moveDrag} onpointerup={() => (drag = null)} onpointercancel={() => (drag = null)} />
 
-<div class="source">
-	<label>
-		Dataset
-		<select value={dataset.name} onchange={(e) => app.selectDataset(e.currentTarget.value)}>
-			{#each app.datasets as name}<option value={name}>{name}</option>{/each}
-		</select>
-	</label>
-	<button onclick={() => app.resample()}>Resample</button>
-	<span class="muted" data-testid="sample">sample {app.sample + 1} / {dataset.samples.length}</span>
-</div>
-
 <table>
 	<thead>
 		<tr>
@@ -80,7 +70,7 @@
 		</tr>
 	</thead>
 	<tbody>
-		{#each app.rowLines as line (line.kind === 'row' ? line.row : `gap-${line.side}`)}
+		{#each app.rowLines as line (line.kind === 'row' ? line.row : line.kind === 'gap' ? `gap-${line.side}` : 'border')}
 			{#if line.kind === 'gap'}
 				<tr class="gap" class:test={line.side === 'test'}>
 					<td colspan={columns}>
@@ -89,9 +79,7 @@
 						</button>
 					</td>
 				</tr>
-			{:else}
-				{@const r = line.row}
-				{#if r === app.trainSize}
+			{:else if line.kind === 'border'}
 					<tr class="border">
 						<td colspan={columns}>
 							<div
@@ -111,18 +99,18 @@
 							</div>
 						</td>
 					</tr>
-				{/if}
-				<tr class:test={r >= app.trainSize}>
+			{:else}
+				{@const r = line.row}
+				<tr class:test={r >= app.trainSize} onpointerenter={() => (app.hover = r)} onpointerleave={() => (app.hover = null)}>
 					<td class="index">
 						<button
 							class="focus"
-							aria-label="Focus this row in the forward pass"
-							title="Focus this row in the forward pass"
+							class:pinned={app.result !== null && r === app.focus}
+							aria-label="Pin row {r}"
+							aria-pressed={app.pinned === r}
+							title="Pin this row in the forward pass"
 							onclick={() => app.pick(r)}
-							disabled={!app.result || r >= app.result.rows}
-						>
-							{r}{#if app.result && r === app.focusTrain}<span class="mark">tr</span>{/if}{#if app.result && r === app.focusTest}<span class="mark">te</span>{/if}
-						</button>
+						>{r}</button>
 					</td>
 					{#each features as c}<td class="num">{format(app.rows[r][c])}</td>{/each}
 					{#if hidden > 0 && !app.expandedFeatures}<td class="more muted">…</td>{:else if hidden > 0}<td></td>{/if}
@@ -147,17 +135,6 @@
 </table>
 
 <style>
-	.source {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		margin-bottom: 8px;
-	}
-	.source label {
-		display: flex;
-		gap: 6px;
-		align-items: center;
-	}
 	.muted {
 		color: var(--muted);
 	}
@@ -166,7 +143,11 @@
 		font-size: 12px;
 		font-variant-numeric: tabular-nums;
 	}
+	thead tr {
+		height: var(--head-h);
+	}
 	th {
+		vertical-align: bottom;
 		text-align: left;
 		font-weight: 500;
 		color: var(--muted);
@@ -183,9 +164,6 @@
 	}
 	.num {
 		text-align: right;
-	}
-	tr.test {
-		background: var(--test-bg);
 	}
 	.more button,
 	.gap button {
@@ -237,13 +215,12 @@
 		color: var(--muted);
 		white-space: nowrap;
 	}
-	.mark {
-		margin-left: 3px;
-		font-size: 9px;
+	.index .focus.pinned {
 		color: var(--text);
-		border: 1px solid var(--text);
-		border-radius: 3px;
-		padding: 0 2px;
+		font-weight: 600;
+	}
+	.index .focus.pinned::before {
+		content: '▸';
 	}
 	.swatch {
 		display: inline-block;

@@ -39,8 +39,8 @@
 			<button class="close" aria-label="Close" onclick={() => dialog.close()}>✕</button>
 		</header>
 		<p class="hint">
-			Hover a cell for its value. Click a row to focus it (tr = focused train row, te = focused test row);
-			the line marks the split between train rows (above / left) and test rows.
+			Hover a cell for its value. Click a row to pin it (▸ marks the pinned row); the line marks the split
+			between train rows (above / left) and test rows.
 		</p>
 		<div class="body">
 			<Renderer tensor={app.result.outputs[fill(stage.output, app.layer)]} {stage} ctx={renderContext(app, true)} />

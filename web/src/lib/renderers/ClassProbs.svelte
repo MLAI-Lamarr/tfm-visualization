@@ -1,101 +1,105 @@
 <script lang="ts">
 	// (rows, batch, classes): one 100%-stacked bar per row, classes in fixed color order.
+	import { blocks, LAYOUT } from '#lib/layout.ts';
 	import { rowMatrix } from '#lib/tensor.ts';
+	import ClassLegend from '#lib/viz/ClassLegend.svelte';
 	import { classColor } from '#lib/viz/colors.ts';
 	import { theme } from '#lib/viz/theme.svelte.ts';
 	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
-	import ClassLegend from '#lib/viz/ClassLegend.svelte';
-	import { focusMarks, heatmapSize, rowName, type RendererProps } from './props.ts';
+	import { focusMarks, rowName, type RendererProps } from './props.ts';
 
 	let { tensor, ctx }: RendererProps = $props();
 
+	const FLOW_WIDTH = 64;
 	const view = $derived(rowMatrix(tensor));
 	const classes = $derived(ctx.classNames.length);
-	const size = $derived(ctx.large ? { width: 420, height: Math.min(560, Math.max(240, view.rows * 8)) } : heatmapSize(view.rows, 1, ctx));
-	let canvas: HTMLCanvasElement;
-
-	$effect(() => {
-		const dpr = devicePixelRatio || 1;
-		const { width, height } = size;
-		canvas.width = width * dpr;
-		canvas.height = height * dpr;
-		const g = canvas.getContext('2d')!;
-		g.scale(dpr, dpr);
-		const rowH = height / view.rows;
-		const gap = rowH >= 4 ? 1 : 0;
-		for (let r = 0; r < view.rows; r++) {
-			let x = 0;
-			for (let k = 0; k < classes; k++) {
-				const w = view.get(r, k) * width;
-				g.fillStyle = classColor(k, theme.dark);
-				g.fillRect(x, r * rowH, Math.max(w - (w > 2 ? 1 : 0), 0), rowH - gap);
-				x += w;
-			}
-		}
-	});
-
-	function row(event: PointerEvent | MouseEvent) {
-		const rect = canvas.getBoundingClientRect();
-		const r = Math.floor(((event.clientY - rect.top) / rect.height) * view.rows);
-		return r >= 0 && r < view.rows ? r : null;
-	}
-
-	function hover(event: PointerEvent) {
-		const r = row(event);
-		if (r === null) return tooltip.hide();
-		tooltip.show(event, [
-			rowName(r, ctx),
-			...ctx.classNames.map((name, k) => `${name}: ${(100 * view.get(r, k)).toFixed(1)}%`)
-		]);
-	}
+	const describe = (r: number) => [
+		rowName(r, ctx),
+		...ctx.classNames.map((name, k) => `${name}: ${(100 * view.get(r, k)).toFixed(1)}%`)
+	];
+	const rowList = (from: number, to: number) =>
+		Array.from({ length: Math.min(to, view.rows) - from }, (_, i) => from + i);
+	const largeHeight = $derived(Math.min(560, Math.max(240, view.rows * 8)));
 </script>
 
-<div class="wrap" style:width="{size.width}px" style:height="{size.height}px">
-	<canvas
-		bind:this={canvas}
-		aria-label="Class probabilities for {view.rows} rows"
-		onpointermove={hover}
-		onpointerleave={() => tooltip.hide()}
-		onclick={(e) => {
-			const r = row(e);
-			if (r !== null) ctx.pick(r);
+{#snippet bar(r: number, height: number)}
+	<button
+		class="bar"
+		class:pinned={r === ctx.focus}
+		class:hovered={r === ctx.hover && r !== ctx.focus}
+		style:height="{height}px"
+		aria-label={describe(r).join(', ')}
+		onpointermove={(e) => {
+			tooltip.show(e, describe(r));
+			ctx.setHover(r);
 		}}
-	></canvas>
-	<svg viewBox="0 0 1 {view.rows}" preserveAspectRatio="none" aria-hidden="true">
-		<line x1="0" x2="1" y1={ctx.trainSize} y2={ctx.trainSize} class="split" />
-		{#each focusMarks(ctx) as f}
-			<rect x="0" y={f.row} width="1" height="1" class="focus" />
+		onpointerleave={() => {
+			tooltip.hide();
+			ctx.setHover(null);
+		}}
+		onclick={() => ctx.pick(r)}
+	>
+		{#each { length: classes } as _, k}
+			<span style:flex-grow={view.get(r, k)} style:background={classColor(k, theme.dark)}></span>
 		{/each}
-	</svg>
-	{#each focusMarks(ctx) as f}
-		<span class="marker" style:top="{((f.row + 0.5) / view.rows) * 100}%">{f.label}</span>
-	{/each}
-</div>
-<ClassLegend names={ctx.classNames} />
+	</button>
+{/snippet}
+
+{#if ctx.large}
+	<div class="large" style:height="{largeHeight}px">
+		{#each rowList(0, view.rows) as r}
+			{#if r === ctx.trainSize}<div class="split"></div>{/if}
+			{@render bar(r, largeHeight / view.rows)}
+		{/each}
+		<span class="marker" style:top="{((ctx.focus + 0.5) / view.rows) * 100}%">{focusMarks(ctx)[0].label}</span>
+	</div>
+	<ClassLegend names={ctx.classNames} />
+{:else}
+	<div class="flow" style:width="{FLOW_WIDTH}px">
+		{#each blocks(ctx.lines) as b}
+			{#if b.kind === 'space'}
+				<div style:height="{b.height}px"></div>
+			{:else}
+				{#each rowList(b.from, b.to) as r}{@render bar(r, LAYOUT.row)}{/each}
+			{/if}
+		{/each}
+	</div>
+{/if}
 
 <style>
-	.wrap {
+	.flow,
+	.large {
+		display: flex;
+		flex-direction: column;
+	}
+	.large {
 		position: relative;
+		width: 420px;
 	}
-	canvas,
-	svg {
-		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
-	}
-	canvas {
+	.bar {
+		all: unset;
+		display: flex;
+		gap: 1px;
 		cursor: pointer;
+		padding: 1px 0;
+		box-sizing: border-box;
 	}
-	svg {
-		pointer-events: none;
+	.bar span {
+		flex-basis: 0;
+		min-width: 0;
+		border-radius: 1px;
 	}
-	.split,
-	.focus {
-		stroke: var(--text);
-		stroke-width: 1px;
-		vector-effect: non-scaling-stroke;
-		fill: none;
+	.bar.pinned {
+		outline: 1px solid var(--text);
+	}
+	.bar.hovered {
+		outline: 1px dashed var(--muted);
+	}
+	.bar:focus-visible {
+		outline: 2px solid var(--accent);
+	}
+	.split {
+		border-top: 1px solid var(--text);
 	}
 	.marker {
 		position: absolute;

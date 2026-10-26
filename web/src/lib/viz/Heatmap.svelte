@@ -1,8 +1,8 @@
 <script lang="ts">
 	/**
-	 * A matrix drawn one pixel per cell on a canvas, scaled up without smoothing. An SVG overlay
-	 * marks the train/test split, masked columns and focus rows. Hover shows the cell; click
-	 * picks the row.
+	 * A matrix drawn one pixel per cell on a canvas, scaled up (or down) by CSS without
+	 * smoothing. An SVG overlay marks the train/test split, masked columns, the pinned and hovered
+	 * rows, and optionally separates the rows. Hover shows the cell; click picks the row.
 	 */
 	import type { MatrixView } from '#lib/tensor.ts';
 	import { scale, type ScaleKind } from './colors.ts';
@@ -21,15 +21,20 @@
 		splitCol?: number;
 		/** dim columns >= shadeFromCol (keys the queries cannot attend to) */
 		shadeFromCol?: number;
-		focus?: { row: number; label: string }[];
+		/** outlined rows; a label is drawn left of the matrix */
+		focus?: { row: number; label?: string; hover?: boolean }[];
+		/** thin gaps between rows, so each row reads as its own strip */
+		separateRows?: boolean;
 		describe: (r: number, c: number, value: number) => string[];
 		onpick?: (row: number) => void;
+		/** the row under the pointer, null on leave */
+		onhoverrow?: (row: number | null) => void;
 		label: string;
 	}
 
 	let {
 		view, kind, domain, width, height, splitRow, splitCol, shadeFromCol,
-		focus = [], describe, onpick, label
+		focus = [], separateRows = false, describe, onpick, onhoverrow, label
 	}: Props = $props();
 
 	let canvas: HTMLCanvasElement;
@@ -58,6 +63,12 @@
 		const hit = cell(event);
 		if (hit) tooltip.show(event, describe(hit.r, hit.c, view.get(hit.r, hit.c)));
 		else tooltip.hide();
+		onhoverrow?.(hit ? hit.r : null);
+	}
+
+	function leave() {
+		tooltip.hide();
+		onhoverrow?.(null);
 	}
 
 	function pick(event: MouseEvent) {
@@ -71,7 +82,7 @@
 		bind:this={canvas}
 		aria-label={label}
 		onpointermove={hover}
-		onpointerleave={() => tooltip.hide()}
+		onpointerleave={leave}
 		onclick={pick}
 		class:pickable={!!onpick}
 	></canvas>
@@ -85,14 +96,19 @@
 		{#if splitCol !== undefined && splitCol < view.cols}
 			<line y1="0" y2={view.rows} x1={splitCol} x2={splitCol} class="split" />
 		{/if}
+		{#if separateRows}
+			{#each { length: view.rows - 1 } as _, r}
+				<line x1="0" x2={view.cols} y1={r + 1} y2={r + 1} class="gap" />
+			{/each}
+		{/if}
 		{#each focus as f}
-			{#if f.row < view.rows}
-				<rect x="0" y={f.row} width={view.cols} height="1" class="focus" />
+			{#if f.row >= 0 && f.row < view.rows}
+				<rect x="0" y={f.row} width={view.cols} height="1" class="focus" class:hover={f.hover} />
 			{/if}
 		{/each}
 	</svg>
 	{#each focus as f}
-		{#if f.row < view.rows}
+		{#if f.label && f.row >= 0 && f.row < view.rows}
 			<span class="marker" style:top="{((f.row + 0.5) / view.rows) * 100}%">{f.label}</span>
 		{/if}
 	{/each}
@@ -130,6 +146,15 @@
 		fill: none;
 		stroke: var(--text);
 		stroke-width: 1px;
+		vector-effect: non-scaling-stroke;
+	}
+	.focus.hover {
+		stroke: var(--muted);
+		stroke-dasharray: 2 2;
+	}
+	.gap {
+		stroke: var(--bg);
+		stroke-width: 2px;
 		vector-effect: non-scaling-stroke;
 	}
 	.shade {

@@ -1,7 +1,7 @@
 <script lang="ts">
-	// Layer pager and logit lens: per layer, the probe's class probabilities for the focused test
-	// row (stacked column) and the probe's test accuracy; the final decoder last. Click a layer
-	// to show it below.
+	// Logit-lens summary: per layer, the probe's class probabilities for the pinned row (stacked
+	// column) and the probe's test accuracy; the final decoder last. Click a layer to show it in
+	// the flow.
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { at, fill } from '#lib/tensor.ts';
 	import ClassLegend from '#lib/viz/ClassLegend.svelte';
@@ -15,7 +15,7 @@
 	const view = $derived(app.manifest!.view);
 	const outputs = $derived(app.result!.outputs);
 	const classes = $derived(app.dataset!.class_names);
-	const row = $derived(app.focusTest);
+	const row = $derived(app.focus);
 	const label = $derived(app.labels[row]);
 
 	const columns = $derived([
@@ -36,11 +36,12 @@
 			return { k, y, h };
 		});
 	};
+	const rowLabel = $derived(`${row < app.result!.trainSize ? 'train' : 'test'} row ${row}`);
 	const pct = (v: number) => (Number.isNaN(v) ? '–' : `${(100 * v).toFixed(0)}%`);
 
 	function describe(column: (typeof columns)[number]) {
 		return [
-			`${column.layer === null ? 'Final decoder' : `Probe of layer ${column.layer}`}, test row ${row}`,
+			`${column.layer === null ? 'Final decoder' : `Probe of layer ${column.layer}`}, ${rowLabel}`,
 			...classes.map((name, k) => `${name}: ${(100 * at(column.probs, row, 0, k)).toFixed(1)}%`),
 			`test accuracy: ${pct(column.accuracy)}`
 		];
@@ -51,12 +52,11 @@
 	<div class="caption" data-testid="accuracy-caption">
 		<strong>Logit lens</strong>
 		<span>
-			Test row {row}{label >= 0 ? ` (true class: ${classes[label]})` : ''}: what each layer's probe predicts.
-			Click a column to show that layer.
+			{rowLabel[0].toUpperCase() + rowLabel.slice(1)}{label >= 0 ? ` (true class: ${classes[label]})` : ''}: what
+			each layer's probe predicts. Click a column to show that layer.
 		</span>
 	</div>
 	<div class="row">
-		<button class="step" aria-label="Previous layer" disabled={app.layer === 0} onclick={() => (app.layer -= 1)}>‹</button>
 		<div class="columns" role="group" aria-label="Layers">
 			{#each columns as column}
 				<button
@@ -80,9 +80,6 @@
 				</button>
 			{/each}
 		</div>
-		<button class="step" aria-label="Next layer" disabled={app.layer === view.layers.count - 1}
-			onclick={() => (app.layer += 1)}>›</button>
-		<span class="layer" data-testid="layer">Layer {app.layer} / {view.layers.count - 1}</span>
 	</div>
 	<ClassLegend names={classes} />
 	<div class="note">Bottom row: probe accuracy on the labelled test rows.</div>
@@ -149,11 +146,6 @@
 	}
 	.acc {
 		color: var(--muted);
-	}
-	.layer {
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
-		margin-left: 8px;
 	}
 	.note {
 		font-size: 11px;

@@ -7,6 +7,10 @@
 	--accent: #3b6fd8;
 	--danger: #c8373b;
 	--test-bg: #f2f6fd;
+	/* the bands that carry each row across the flow */
+	--band: #f7f7f8;
+	--band-hover: #e6e6ea;
+	--band-pin: #dde7fa;
 	--surface-raised: #ffffff;
 	--hover: #eeeef1;
 	--axis: #c3c2b7;
@@ -15,9 +19,6 @@
 	--series-neg: #2a78d6;
 	--series-1: #2a78d6;
 	--mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-	/* height of a table row and of the train/test border; the flow aligns its rows to them */
-	--row-h: 22px;
-	--split-h: 16px;
 	color-scheme: light;
 }
 
@@ -31,6 +32,9 @@
 		--accent: #7aa2f0;
 		--danger: #ef6b6e;
 		--test-bg: #1b2232;
+		--band: #1c1c1f;
+		--band-hover: #2c2c31;
+		--band-pin: #24324d;
 		--surface-raised: #26262a;
 		--hover: #2a2a2f;
 		--axis: #383835;
