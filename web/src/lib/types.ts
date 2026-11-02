@@ -73,8 +73,17 @@ export interface Manifest {
 	onnx_sha256: string;
 }
 
+export type DatasetGroup = 'real' | 'synthetic';
+
 export interface Dataset {
 	name: string;
+	title: string;
+	description: string;
+	group: DatasetGroup;
+	/** the label rule of a synthetic dataset, e.g. "y = x1 + x2 > 0" */
+	formula: string | null;
+	/** the spec file it was drawn from (datasets/<name>.json) */
+	spec: Record<string, unknown>;
 	feature_names: string[];
 	class_names: string[];
 	train_size: number;
@@ -84,13 +93,20 @@ export interface Dataset {
 
 export interface Sample {
 	seed: number;
+	/** NaN = missing (null in the JSON file) */
 	rows: number[][];
 	labels: number[];
 }
 
+export interface DatasetEntry {
+	name: string;
+	title: string;
+	group: DatasetGroup;
+}
+
 export interface Index {
 	models: string[];
-	datasets: string[];
+	datasets: DatasetEntry[];
 }
 
 export type TensorType = 'float32' | 'int64' | 'bool';

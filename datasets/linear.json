@@ -1,0 +1,11 @@
+{
+  "source": "synthetic",
+  "title": "Linear: x1 + x2 > 0",
+  "description": "Two uniform features; the class is the side of the line x1 + x2 = 0.",
+  "features": [
+    {"name": "x1", "value": "uniform(-1, 1)"},
+    {"name": "x2", "value": "uniform(-1, 1)"}
+  ],
+  "label": "x1 + x2 > 0",
+  "classes": ["x1 + x2 ≤ 0", "x1 + x2 > 0"]
+}

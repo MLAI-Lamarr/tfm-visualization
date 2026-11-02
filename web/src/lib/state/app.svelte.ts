@@ -7,7 +7,7 @@ import { loadDataset, loadIndex, loadManifest, modelUrl } from '#lib/data.ts';
 import { Engine } from '#lib/engine/engine.ts';
 import { buildFeeds } from '#lib/feeds.ts';
 import type { RowTarget } from '#lib/rowview.ts';
-import type { Dataset, Manifest, Stage, Tensors } from '#lib/types.ts';
+import type { Dataset, DatasetEntry, Manifest, Stage, Tensors } from '#lib/types.ts';
 import { SECTION_VIEW } from '#lib/view.ts';
 
 const DEBOUNCE_MS = 300;
@@ -32,7 +32,7 @@ export type RowLine =
 export class App {
 	manifest = $state.raw<Manifest | null>(null);
 	dataset = $state.raw<Dataset | null>(null);
-	datasets = $state.raw<string[]>([]);
+	datasets = $state.raw<DatasetEntry[]>([]);
 
 	sample = $state(0);
 	trainSize = $state(0);
@@ -156,7 +156,7 @@ export class App {
 	async init() {
 		try {
 			const index = await loadIndex();
-			const [manifest, dataset] = await Promise.all([loadManifest(index.models[0]), loadDataset(index.datasets[0])]);
+			const [manifest, dataset] = await Promise.all([loadManifest(index.models[0]), loadDataset(index.datasets[0].name)]);
 			this.manifest = manifest;
 			this.collapsed = Object.fromEntries(manifest.structure.sections.map((s) => [s.id, SECTION_VIEW[s.role].collapsed]));
 			this.datasets = index.datasets;

@@ -166,3 +166,29 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 
 	expect(errors).toEqual([]);
 });
+
+test('switches to synthetic datasets', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+
+	await page.goto('/');
+	let version = await waitForResult(page);
+	const select = page.getByTestId('dataset');
+	await expect(select.locator('optgroup')).toHaveCount(2); // Real, Synthetic
+	await expect(page.getByTestId('formula')).toHaveCount(0); // iris has no label rule
+
+	await select.selectOption('xor');
+	await expect(page.getByTestId('formula')).toHaveText('y = (x1 > 0) xor (x2 > 0)');
+	version = await waitForResult(page, version);
+	await expect(page.getByTestId('split')).toHaveText('50 train · 10 test');
+	await expect(page.locator('td.pred').filter({ hasText: /\w/ })).toHaveCount(10);
+
+	// 9 classes, 72 rows
+	await select.selectOption('int_sum');
+	await expect(page.getByTestId('split')).toHaveText('54 train · 18 test'); // loaded: then it reruns
+	version = await waitForResult(page, version);
+	await expect(page.getByTestId('sample')).toHaveText('sample 1 / 20');
+
+	expect(errors).toEqual([]);
+});

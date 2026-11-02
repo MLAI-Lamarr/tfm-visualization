@@ -1,0 +1,8 @@
+{
+  "source": "sklearn",
+  "name": "iris",
+  "title": "Iris",
+  "description": "Fisher's iris flowers: 4 measurements, 3 species.",
+  "rows": 60,
+  "train_size": 50
+}

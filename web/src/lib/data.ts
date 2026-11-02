@@ -13,5 +13,12 @@ async function getJson<T>(path: string): Promise<T> {
 
 export const loadIndex = () => getJson<Index>('index.json');
 export const loadManifest = (model: string) => getJson<Manifest>(`models/${model}/manifest.json`);
-export const loadDataset = (name: string) => getJson<Dataset>(`datasets/${name}.json`);
+/** A dataset preset; missing cells come as null (JSON has no NaN) and become NaN */
+export async function loadDataset(name: string): Promise<Dataset> {
+	const dataset = await getJson<Dataset>(`datasets/${name}.json`);
+	for (const sample of dataset.samples) {
+		sample.rows = sample.rows.map((row) => row.map((v) => v ?? NaN));
+	}
+	return dataset;
+}
 export const modelUrl = (model: string) => `${DATA_URL}/models/${model}`;

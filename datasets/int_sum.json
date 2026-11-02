@@ -1,0 +1,14 @@
+{
+  "source": "synthetic",
+  "title": "Integer sum",
+  "description": "Two integers in -2…2; the class is their sum -4…4 (the class index is the sum + 4). Balanced, so the rare sums ±4 appear as often as 0.",
+  "features": [
+    {"name": "x1", "value": "integer(-2, 2)"},
+    {"name": "x2", "value": "integer(-2, 2)"}
+  ],
+  "label": "x1 + x2 + 4",
+  "classes": ["-4", "-3", "-2", "-1", "0", "1", "2", "3", "4"],
+  "balanced": true,
+  "rows": 72,
+  "train_size": 54
+}

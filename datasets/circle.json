@@ -1,0 +1,11 @@
+{
+  "source": "synthetic",
+  "title": "Circle",
+  "description": "Two uniform features; the class says whether the point lies inside the circle of radius √0.5 around the origin.",
+  "features": [
+    {"name": "x1", "value": "uniform(-1, 1)"},
+    {"name": "x2", "value": "uniform(-1, 1)"}
+  ],
+  "label": "x1^2 + x2^2 < 0.5",
+  "classes": ["outside", "inside"]
+}

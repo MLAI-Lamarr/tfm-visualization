@@ -3,11 +3,11 @@
     uv run python scripts/publish_web.py [--model tabpfn_v1 ...]
 
 Writes web/static/data/ (gitignored):
-  index.json                      {"models": [...], "datasets": [...]}
+  index.json                      {"models": [...], "datasets": [{name, title, group}, ...]}
   models/<model>/manifest.json    the export manifest plus "chunks" (the ONNX file's parts in
                                   order), "onnx_bytes" and "onnx_sha256" (the browser cache key)
   models/<model>/<model>.onnx.partN
-  datasets/<name>.json            see tfm_viz.data.preset
+  datasets/<name>.json            see tfm_viz.datasets.preset (specs from datasets/ and datasets/local/)
 The ONNX file is split so no single file is too large to fetch and cache.
 """
 import argparse
@@ -16,7 +16,7 @@ import json
 import shutil
 
 from tfm_viz import EXPORTS_DIR, ROOT
-from tfm_viz.data import PRESETS, preset
+from tfm_viz.datasets import catalog, index_entry, preset
 from tfm_viz.exporters import REGISTRY
 
 DATA_DIR = ROOT / "web" / "static" / "data"
@@ -52,11 +52,18 @@ def main() -> None:
 
     for model in models:
         publish_model(model)
-    (DATA_DIR / "datasets").mkdir(parents=True, exist_ok=True)
-    for name in PRESETS:
-        (DATA_DIR / "datasets" / f"{name}.json").write_text(json.dumps(preset(name)))
+    specs, warnings = catalog()
+    for warning in warnings:
+        print(f"warning: {warning}")
+    datasets_dir = DATA_DIR / "datasets"
+    shutil.rmtree(datasets_dir, ignore_errors=True)
+    datasets_dir.mkdir(parents=True)
+    for name, spec in specs.items():
+        (datasets_dir / f"{name}.json").write_text(json.dumps(preset(spec), ensure_ascii=False, allow_nan=False))
     published = sorted(p.name for p in (DATA_DIR / "models").iterdir() if p.is_dir())
-    (DATA_DIR / "index.json").write_text(json.dumps({"models": published, "datasets": sorted(PRESETS)}))
+    index = {"models": published, "datasets": [index_entry(s) for s in specs.values()]}
+    (DATA_DIR / "index.json").write_text(json.dumps(index, ensure_ascii=False))
+    print(f"datasets: {', '.join(specs)}")
     print(f"wrote {DATA_DIR}")
 
 

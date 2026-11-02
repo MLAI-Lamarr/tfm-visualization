@@ -6,3 +6,4 @@ exports/
 weights/
 web/node_modules/
 .run/
+datasets/local/

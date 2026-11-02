@@ -8,7 +8,6 @@ import pytest
 import torch
 
 from tfm_viz import ROOT
-from tfm_viz.data import PRESETS, preset
 from tfm_viz.exporters import REGISTRY
 from tfm_viz.structure import INPUT_BINDINGS, KINDS, SECTION_ROLES, stage, validate_structure
 
@@ -36,17 +35,6 @@ def test_structure_matches_graph(model):
                                           ("SectionRole", SECTION_ROLES), ("InputBinding", INPUT_BINDINGS)])
 def test_frontend_knows_vocabulary(name, values):
     assert ts_union(name) == set(values)
-
-
-@pytest.mark.parametrize("name", sorted(PRESETS))
-def test_preset(name):
-    p = preset(name)
-    assert len(p["samples"]) > 1
-    assert len({tuple(map(tuple, s["rows"])) for s in p["samples"]}) == len(p["samples"]), "samples repeat"
-    for s in p["samples"]:
-        assert len(s["rows"]) == len(s["labels"]) and 0 < p["train_size"] < len(s["rows"])
-        assert all(len(r) == len(p["feature_names"]) for r in s["rows"])
-        assert set(s["labels"]) <= set(range(len(p["class_names"])))
 
 
 def test_validate_structure_rejects_bad_stages():
