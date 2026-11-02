@@ -28,7 +28,12 @@
 	let overBand = $state(false);
 
 	function move(event: PointerEvent) {
-		const hit = band(event);
+		// elements with their own hover (strips, the table) set the row themselves; clearing it here would flicker
+		if ((event.target as Element).closest(OWN_CLICKS)) {
+			overBand = false;
+			return;
+		}
+		const hit = bandAt(event.clientX, event.clientY);
 		if (hit?.kind === 'row') app.hover = hit.row;
 		else if (overBand) app.hover = null;
 		overBand = hit !== null;

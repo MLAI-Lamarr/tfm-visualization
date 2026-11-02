@@ -52,7 +52,8 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await expect(scores.locator('svg.value .arrow')).toHaveCount(11);
 	await page.getByRole('button', { name: 'Pin row 54' }).click();
 	await expect(scores.locator('svg.value')).toHaveCount(0);
-	await page.getByRole('button', { name: 'Pin row 54' }).click(); // unpin
+	await page.getByRole('button', { name: 'Pin row 54' }).click(); // a second click keeps it pinned
+	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 54');
 	await expect(page.getByRole('button', { name: 'Collapse Embedding' })).toHaveCount(0); // one stage: nothing to collapse
 	await page.getByRole('button', { name: 'Collapse Prediction' }).click();
 	await expect(page.locator('[data-col="logit-lens"]')).toHaveCount(0);
@@ -99,13 +100,13 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	// hover highlights the row across the flow; click pins it
 	await page.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'Pin row 54' }) }).hover();
 	await expect(page.locator('.band.hovered')).toHaveCount(1);
-	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 51');
+	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 54');
 	await page.getByRole('button', { name: 'Pin row 53' }).click();
 	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 53');
 	await page.getByRole('button', { name: 'Pin row 48' }).click();
 	await expect(page.getByTestId('accuracy-caption')).toContainText('Train row 48');
-	await page.getByRole('button', { name: 'Pin row 48' }).click(); // unpin: back to the first test row
-	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 51');
+	await page.getByRole('button', { name: 'Pin row 48' }).click(); // a second click keeps it pinned
+	await expect(page.getByTestId('accuracy-caption')).toContainText('Train row 48');
 
 	// logit lens per row: a cell pins its row and shows its layer (cells are 5 px + 1 px gap)
 	const lensRows = page.locator('[data-col="logit-lens"] svg[role="presentation"]');

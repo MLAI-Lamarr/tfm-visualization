@@ -50,13 +50,13 @@ test('the attention matrix stays clickable after a click in the scores matrix', 
 	await expect(valueArrows(page)).toHaveCount(1);
 });
 
-test('clicking the pinned row again in the same matrix unpins it', async ({ page }) => {
+test('clicking the pinned row again in the same matrix keeps it pinned', async ({ page }) => {
 	for (const stage of ['scores', 'probs'] as const) {
 		await clickRow(page, stage, 57);
 		await expect(caption(page)).toContainText('Test row 58');
 		await clickRow(page, stage, 57);
-		await expect(caption(page)).toContainText('Test row 51');
-		await expect(valueArrows(page)).toHaveCount(0);
+		await expect(caption(page)).toContainText('Test row 58');
+		await expect(valueArrows(page)).toHaveCount(stage === 'probs' ? 1 : 0);
 	}
 });
 

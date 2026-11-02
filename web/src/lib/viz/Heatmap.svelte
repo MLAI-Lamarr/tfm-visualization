@@ -46,15 +46,23 @@
 
 	let canvas: HTMLCanvasElement;
 
+	// What the canvas shows, read through deriveds: props passed down through a spread (or from a
+	// render context rebuilt on hover) are re-read whenever any part of it changes; an equal matrix,
+	// scale and domain stop here, so the canvas is redrawn only when its pixels change.
+	const pixels = $derived(view);
+	const scaleKind = $derived(kind);
+	const scaleDomain = $derived(domain);
+
 	$effect(() => {
-		const { rows, cols } = view;
+		const matrix = pixels;
+		const { rows, cols } = matrix;
 		canvas.width = cols;
 		canvas.height = rows;
 		const ctx = canvas.getContext('2d')!;
 		const image = ctx.createImageData(cols, rows);
-		const color = scale(kind, domain, theme.dark);
+		const color = scale(scaleKind, scaleDomain, theme.dark);
 		for (let r = 0; r < rows; r++) {
-			for (let c = 0; c < cols; c++) color(view.get(r, c), image.data, (r * cols + c) * 4);
+			for (let c = 0; c < cols; c++) color(matrix.get(r, c), image.data, (r * cols + c) * 4);
 		}
 		ctx.putImageData(image, 0, 0);
 	});

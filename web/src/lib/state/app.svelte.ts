@@ -81,8 +81,9 @@ export class App {
 		return this.dataset?.samples[this.sample].labels ?? [];
 	}
 
-	/** The rows as listed: BORDER_ROWS on each side of the split, the rest collapsed unless expanded */
-	get rowLines(): RowLine[] {
+	/** The rows as listed: BORDER_ROWS on each side of the split, the rest collapsed unless expanded (derived:
+	 * the same array until they change, so hovering a row doesn't redraw the columns) */
+	rowLines = $derived.by((): RowLine[] => {
 		const n = this.rows.length;
 		const first = Math.max(0, this.trainSize - BORDER_ROWS);
 		const last = Math.min(n, this.trainSize + BORDER_ROWS);
@@ -102,7 +103,7 @@ export class App {
 			lines.push({ kind: 'gap', side: 'test', count: n - last, expanded: this.expandedTest });
 		}
 		return lines;
-	}
+	});
 
 	/** The focused row: the pinned one, else the first test row of the latest result */
 	get focus() {
@@ -110,11 +111,10 @@ export class App {
 		return this.pinned !== null && this.pinned < rows ? this.pinned : trainSize;
 	}
 
-	/** Pin a row, in the view of stage `from` if given; clicking the pinned row again in the same place unpins it */
+	/** Pin a row, in the view of stage `from` if given; clicking the pinned row again keeps it pinned */
 	pick(row: number, from: Stage | null = null) {
-		const unpin = this.pinned === row && this.pinnedFrom === from;
-		this.pinned = unpin ? null : row;
-		this.pinnedFrom = unpin ? null : from;
+		this.pinned = row;
+		this.pinnedFrom = from;
 	}
 
 	/** Pin a row (no toggle) and show how `target` computed it in the row dialog */

@@ -4,7 +4,7 @@
 	// "⋮" for its hidden rows.
 	// With `rowSpan` > 1, the view has `rowSpan` stacked sub-strips (canvas rows) per row.
 	import { nr } from '#lib/numbering.ts';
-	import { blocks, LAYOUT } from '#lib/layout.ts';
+	import { blocks, LAYOUT, type Block } from '#lib/layout.ts';
 	import type { RowLine } from '#lib/state/app.svelte.ts';
 	import type { MatrixView } from '#lib/tensor.ts';
 	import type { ScaleKind } from './colors.ts';
@@ -28,29 +28,39 @@
 	let { view, kind, domain, width, lines, focus, hover, describe, rowSpan = 1, onpick, onhover, label }: Props =
 		$props();
 
-	const count = $derived(view.rows / rowSpan);
-	const parts = $derived(blocks(lines).filter((b) => b.kind === 'space' || b.from < count));
+	// The parents pass props partly by spread (stripProps), which makes every prop read depend on the
+	// whole spread, hover included. Read through deriveds, an unchanged matrix and row span stop there,
+	// so the heatmaps are not redrawn when only the hovered row changes.
+	const matrix = $derived(view);
+	const span = $derived(rowSpan);
+	const count = $derived(matrix.rows / span);
+	// compared as a string, so a new but equal lines array (e.g. a rebuilt render context on hover)
+	// changes nothing below and the heatmaps are not redrawn
+	const key = $derived(JSON.stringify(blocks(lines).filter((b) => b.kind === 'space' || b.from < count)));
+	const parts = $derived(
+		(JSON.parse(key) as Block[]).map((b) => ({ block: b, sub: b.kind === 'rows' ? rows(b.from, b.to) : null }))
+	);
 
 	function rows(from: number, to: number): MatrixView {
-		const offset = from * rowSpan;
-		return { rows: (Math.min(to, count) - from) * rowSpan, cols: view.cols, get: (r, c) => view.get(r + offset, c) };
+		const offset = from * span;
+		const m = matrix;
+		return { rows: (Math.min(to, count) - from) * span, cols: m.cols, get: (r, c) => m.get(r + offset, c) };
 	}
 </script>
 
 <div class="strips" style:width="{width}px">
-	{#each parts as b}
+	{#each parts as { block: b, sub }}
 		{#if b.kind === 'space'}
 			<div style:height="{b.height}px" class="space">
 				{#if b.hidden}<div class="hidden-rows" title="{b.hidden} rows hidden (expand them in the table)">⋮</div>{/if}
 			</div>
 		{:else}
-			{@const sub = rows(b.from, b.to)}
 			<Heatmap
-				view={sub}
+				view={sub!}
 				{kind}
 				{domain}
 				{width}
-				height={(sub.rows / rowSpan) * LAYOUT.row}
+				height={(sub!.rows / rowSpan) * LAYOUT.row}
 				separateRows
 				{rowSpan}
 				focus={[

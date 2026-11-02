@@ -46,6 +46,8 @@ test('a click on a row band pins the row, on a collapsed gap expands it', async 
 	await page.mouse.click(test52.x, test52.y);
 	await expect(caption(page)).toContainText('Test row 53');
 	await expect(band(page, 52)).toHaveClass(/pinned/);
+	await page.mouse.click(test52.x, test52.y); // a second click keeps the row pinned
+	await expect(caption(page)).toContainText('Test row 53');
 
 	const train45 = await bandPoint(page, '[data-band-row="45"]');
 	await page.mouse.click(train45.x, train45.y);

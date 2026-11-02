@@ -30,7 +30,9 @@
 	const GUTTER = { attention_scores: 64, attention_probs: 44 } as Record<string, number>;
 	const COLUMN_GAP = 6;
 
-	const view = $derived(headMatrix(tensor, ctx.head));
+	// a number: an equal head after a context rebuild (hover) keeps the view, so nothing is redrawn
+	const head = $derived(ctx.head);
+	const view = $derived(headMatrix(tensor, head));
 	const signed = $derived.by(() => {
 		for (let r = 0; r < view.rows; r++) for (let c = 0; c < view.cols; c++) if (view.get(r, c) < 0) return true;
 		return false;

@@ -17,7 +17,8 @@
 
 	const stages = $derived([column.query, column.key, column.value]);
 	const ctx = $derived(renderContext(app, false));
-	const views = $derived(stages.map((s) => headMatrix(app.result!.outputs[fill(s.output, app.layer)], ctx.head)));
+	// from app.head, not ctx: ctx is rebuilt on every hover, the matrices must not be
+	const views = $derived(stages.map((s) => headMatrix(app.result!.outputs[fill(s.output, app.layer)], app.head)));
 	const domains = $derived(views.map((v) => robustMax(v)));
 	/** Q, K, V interleaved row by row, each scaled by its own domain (display only) */
 	const view = $derived<MatrixView>({

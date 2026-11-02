@@ -10,7 +10,9 @@
 
 	let { tensor, stage, ctx }: RendererProps = $props();
 
-	const view = $derived(headMatrix(tensor, ctx.head));
+	// a number: an equal head after a context rebuild (hover) keeps the view, so nothing is redrawn
+	const head = $derived(ctx.head);
+	const view = $derived(headMatrix(tensor, head));
 	const domain = $derived(robustMax(view));
 	const describe = (r: number, c: number, v: number) => [rowName(r, ctx), `head ${nr(ctx.head)}, dim ${nr(c)}: ${formatValue(v)}`];
 	const label = $derived(`${stage.title}, head ${nr(ctx.head)}: ${view.rows} rows × ${view.cols} dimensions`);
