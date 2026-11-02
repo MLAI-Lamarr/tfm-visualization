@@ -57,6 +57,11 @@ test('a click on a row band pins the row, on a collapsed gap expands it', async 
 	await page.mouse.click(gap.x, gap.y);
 	await expect(page.getByRole('button', { name: /hide 40 train rows/ })).toBeVisible();
 	await expect(band(page, 0)).toHaveCount(1);
+	// the expanded gap's line (now above the rows it shows) hides them again
+	const shown = await bandPoint(page, '[data-band-gap="train"]');
+	await page.mouse.click(shown.x, shown.y);
+	await expect(page.getByRole('button', { name: /40 more train rows/ })).toBeVisible();
+	await expect(band(page, 0)).toHaveCount(0);
 	await expect(dialog(page)).toBeHidden();
 });
 
@@ -103,4 +108,29 @@ test('Q / K / V and add & norm strips show their computation', async ({ page }) 
 	await expect(dialog(page)).toContainText('Train row 48');
 	await page.keyboard.press('Escape');
 	await expect(dialog(page)).toBeHidden();
+});
+
+test('a logit-lens cell explains how its decoder reads the row', async ({ page }) => {
+	const lens = page.locator('[data-col="logit-lens"] svg[role="presentation"]');
+	await lens.nth(12).click({ position: { x: 1 * 6 + 2, y: 10 } }); // row 53 (after rows 41-52), layer 2
+	await expect(dialog(page).locator('h2')).toHaveText('Logit lens · layer 2 probe');
+	const readout = page.getByTestId('readout');
+	await expect(readout.getByTestId('decoder')).toContainText('Layer 2 probe');
+	await expect(readout.getByTestId('class-bars').locator('.bar-row')).toHaveCount(3);
+	await expect(readout.getByTestId('class-bars').locator('.predicted')).toHaveCount(1);
+	await expect(readout.getByTestId('verdict')).toContainText(/✓ correct|✗ wrong/);
+	// the trajectory: one line per class, a marker per class and decoder (12 probes + final)
+	const trajectory = readout.getByTestId('trajectory');
+	await expect(trajectory.locator('polyline')).toHaveCount(3);
+	await expect(trajectory.locator('circle')).toHaveCount(3 * 13);
+	// clicking the final decoder's column switches the dialog to the prediction
+	await trajectory.locator('rect.hit').last().click();
+	await expect(dialog(page).locator('h2')).toHaveText('Prediction · Prediction');
+	await expect(readout.getByTestId('decoder')).toContainText('Final decoder');
+	// a train row: no prediction, its label is part of the input
+	await dialog(page).getByRole('button', { name: 'Previous row' }).click();
+	await dialog(page).getByRole('button', { name: 'Previous row' }).click();
+	await dialog(page).getByRole('button', { name: 'Previous row' }).click();
+	await expect(dialog(page)).toContainText('Train row 50');
+	await expect(readout.getByTestId('verdict')).toContainText('No prediction');
 });

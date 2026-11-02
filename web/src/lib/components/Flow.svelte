@@ -3,7 +3,7 @@
 	// the manifest's structure. Every column stacks the same lines (lib/layout.ts), and bands behind the columns
 	// carry each row across the flow; the hovered and pinned rows are highlighted. A click on a row's
 	// band where nothing else takes it (between columns, in the table) pins the row, one on a
-	// collapsed gap's band expands it; hovering a band highlights its row.
+	// gap's band shows or hides its rows (like its button in the table); hovering a band highlights its row.
 	import { HEADER_HEIGHT, lineHeight } from '#lib/layout.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import FlowSection from './FlowSection.svelte';
@@ -47,7 +47,7 @@
 	function click(event: MouseEvent) {
 		const hit = band(event);
 		if (hit?.kind === 'row') app.pick(hit.row);
-		else if (hit?.kind === 'gap') app.expandGap(hit.side);
+		else if (hit?.kind === 'gap') app.toggleGap(hit.side);
 	}
 </script>
 
@@ -67,7 +67,7 @@
 					class:pinned={line.kind === 'row' && app.result !== null && line.row === app.focus}
 					style:height="{lineHeight(line)}px"
 					data-band-row={line.kind === 'row' ? line.row : undefined}
-					data-band-gap={line.kind === 'gap' && !line.expanded ? line.side : undefined}
+					data-band-gap={line.kind === 'gap' ? line.side : undefined}
 				></div>
 			{/each}
 		</div>

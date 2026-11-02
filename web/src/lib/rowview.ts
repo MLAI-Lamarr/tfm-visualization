@@ -7,7 +7,7 @@
  */
 import { flowColumns } from '#lib/flow.ts';
 import { PER_HEAD } from '#lib/renderers/index.ts';
-import { batchRow, fill, headMatrix, rowMatrix, type MatrixView } from '#lib/tensor.ts';
+import { at, batchRow, fill, headMatrix, rowMatrix, type MatrixView } from '#lib/tensor.ts';
 import type { Section, Stage, Structure, Tensors } from '#lib/types.ts';
 import type { ScaleKind } from '#lib/viz/colors.ts';
 import { robustMax } from '#lib/viz/domain.ts';
@@ -46,6 +46,32 @@ export interface RowComputation {
 	inputs: Term[];
 	steps: Term[];
 	outputs: Term[];
+	/** for a decoder (a logit-lens probe or the final prediction): every decoder's readout, for the trajectory */
+	readout?: Readout;
+}
+
+/** One decoder's readout over all rows: a layer's probe, or the final decoder */
+export interface ReadoutColumn {
+	/** e.g. "Layer 5 probe", "Final decoder" */
+	name: string;
+	/** axis label, e.g. "L5", "Out" */
+	short: string;
+	/** what it decodes, e.g. "layer 5's output" */
+	reads: string;
+	target: RowTarget;
+	probs: MatrixView;
+	/** test accuracy, NaN without labelled test rows */
+	accuracy: number;
+	/** the graph's predicted class of a row, where the structure names it (the final output) */
+	pred: ((row: number) => number) | null;
+}
+
+export interface Readout {
+	columns: ReadoutColumn[];
+	/** the column this dialog shows */
+	current: number;
+	/** the readout formula, e.g. "softmax(decoder(output) / 0.8)" */
+	formula: string;
 }
 
 export interface RowData {
@@ -169,6 +195,36 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 		return stage ? [stageTerm(section, stage, layer)] : [];
 	}
 
+	/** every layer's probe and the final decoder, like the logit lens column */
+	function readout(current: number): Readout | undefined {
+		const prediction = sections.find((s) => s.role === 'prediction');
+		const final = prediction?.stages.at(-1);
+		if (!prediction || !final) return undefined;
+		const { count, probs, accuracy } = structure.layers;
+		const pred = outputs[structure.final.pred];
+		const columns: ReadoutColumn[] = [
+			...Array.from({ length: count }, (_, l) => ({
+				name: `Layer ${nr(l)} probe`,
+				short: `L${nr(l)}`,
+				reads: `layer ${nr(l)}'s output`,
+				target: { kind: 'probe', layer: l } as RowTarget,
+				probs: rowMatrix(outputs[fill(probs, l)]),
+				accuracy: at(outputs[fill(accuracy, l)], 0),
+				pred: null
+			})),
+			{
+				name: 'Final decoder',
+				short: 'Out',
+				reads: `the last layer's output`,
+				target: { kind: 'stage', section: prediction.id, stage: final.id, layer: null },
+				probs: rowMatrix(outputs[structure.final.probs]),
+				accuracy: at(outputs[structure.final.accuracy], 0),
+				pred: (row) => at(pred, row, 0)
+			}
+		];
+		return { columns, current: current < 0 ? columns.length - 1 : current, formula: final.formula };
+	}
+
 	if (target.kind === 'probe') {
 		const index = sections.findIndex((s) => s.per_layer);
 		if (index < 0) return null;
@@ -188,7 +244,8 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 					source: null,
 					perHead: false
 				}
-			]
+			],
+			readout: readout(target.layer)
 		};
 	}
 
@@ -234,6 +291,7 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 		title: title(stage.title),
 		inputs: dedupe(Object.values(inputs).flatMap((ref) => resolve(index, ref, layer))),
 		steps: [],
-		outputs: [{ ...stageTerm(section, stage, layer, stage.formula), source: null }]
+		outputs: [{ ...stageTerm(section, stage, layer, stage.formula), source: null }],
+		readout: section.role === 'prediction' && stage.kind === 'class_probs' ? readout(-1) : undefined
 	};
 }

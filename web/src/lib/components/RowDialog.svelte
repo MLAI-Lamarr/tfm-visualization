@@ -4,6 +4,7 @@
 	// one column of colors, top = first dimension (the flow column's scale and domain, explained by a
 	// legend below; hover a cell for its value); all columns share one height that fits the window.
 	// Clicking an input shows how it was computed in turn; ‹ / › (or ↑ / ↓) step through the rows.
+	// A decoder (logit-lens probe or the final prediction) gets ReadoutView instead.
 	import { nr } from '#lib/numbering.ts';
 	import { rowComputation, type Term } from '#lib/rowview.ts';
 	import { TRAIN_ROW_NOTE } from '#lib/renderers/props.ts';
@@ -13,6 +14,7 @@
 	import { classColor } from '#lib/viz/colors.ts';
 	import { formatValue } from '#lib/viz/domain.ts';
 	import Heatmap from '#lib/viz/Heatmap.svelte';
+	import ReadoutView from './ReadoutView.svelte';
 	import SpectrumLegend from '#lib/viz/SpectrumLegend.svelte';
 	import { theme } from '#lib/viz/theme.svelte.ts';
 	import Tooltip from '#lib/viz/Tooltip.svelte';
@@ -82,7 +84,7 @@
 
 <svelte:window bind:innerHeight />
 
-{#snippet values(term: Term)}
+{#snippet values(term: Term, height: number)}
 	{@const value = term.value}
 	{#if value.kind === 'vector'}
 		{@const view = column(value.view)}
@@ -148,6 +150,24 @@
 	{/if}
 {/snippet}
 
+{#snippet termColumn(term: Term, group: string, height: number)}
+	<div class="term" data-term={term.id} data-group={group}>
+		{#if term.source}
+			<button class="name link" title="Show how {term.title} was computed for this row" onclick={() => upstream(term)}>
+				<span class="title">{term.title} <span class="up" aria-hidden="true">↖</span></span>
+				<span class="origin">{term.origin}</span>
+			</button>
+		{:else}
+			<div class="name">
+				<span class="title">{term.title}</span>
+				{#if term.formula}<span class="formula">{term.formula}</span>{/if}
+				<span class="origin">{term.origin}</span>
+			</div>
+		{/if}
+		{@render values(term, height)}
+	</div>
+{/snippet}
+
 <dialog bind:this={dialog} onclose={() => (app.inspected = null)} onkeydown={key} aria-labelledby="row-dialog-title"
 	data-testid="row-dialog">
 	{#if computation}
@@ -164,37 +184,33 @@
 			<button class="close" aria-label="Close" onclick={() => dialog.close()}>✕</button>
 		</header>
 		<p class="hint">
-			Each value of this row is one colored cell, the first dimension on top; hover a cell for its number. Click an
-			input to see how it was computed. ↑ / ↓ step through the rows.
+			{#if computation.readout}
+				How the decoder turns this row's vector into a prediction, then what every layer's decoder reads from the
+				same row. Hover for the numbers; ↑ / ↓ step through the rows.
+			{:else}
+				Each value of this row is one colored cell, the first dimension on top; hover a cell for its number. Click
+				an input to see how it was computed. ↑ / ↓ step through the rows.
+			{/if}
 		</p>
+		{#if computation.readout}
+			{@const decoderInput = computation.inputs[0]}
+			{#snippet readoutInput(h: number)}{@render termColumn(decoderInput, 'input', h)}{/snippet}
+			<ReadoutView readout={computation.readout} {row} {train} label={app.labels[row]} {classNames}
+				dims={decoderInput.value.kind === 'vector' ? decoderInput.value.view.cols : 0} input={readoutInput}
+				show={(target) => app.inspect(row, target)} />
+		{:else}
 		<div class="flow">
 			{#each groups as group, i (group.id)}
 				{#if i > 0}<div class="arrow" aria-hidden="true" style:margin-top="{height / 2}px">→</div>{/if}
 				<section class="group">
 					<h3>{group.title}</h3>
 					<div class="terms">
-						{#each group.terms as term (term.id)}
-							<div class="term" data-term={term.id} data-group={group.id}>
-								{#if term.source}
-									<button class="name link" title="Show how {term.title} was computed for this row"
-										onclick={() => upstream(term)}>
-										<span class="title">{term.title} <span class="up" aria-hidden="true">↖</span></span>
-										<span class="origin">{term.origin}</span>
-									</button>
-								{:else}
-									<div class="name">
-										<span class="title">{term.title}</span>
-										{#if term.formula}<span class="formula">{term.formula}</span>{/if}
-										<span class="origin">{term.origin}</span>
-									</div>
-								{/if}
-								{@render values(term)}
-							</div>
-						{/each}
+						{#each group.terms as term (term.id)}{@render termColumn(term, group.id, height)}{/each}
 					</div>
 				</section>
 			{/each}
 		</div>
+		{/if}
 		<Tooltip />
 	{/if}
 </dialog>

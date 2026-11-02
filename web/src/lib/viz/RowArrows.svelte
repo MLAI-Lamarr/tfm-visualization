@@ -3,7 +3,8 @@
 	// of a matrix to the right. Every listed key row gets an equal arrow from the sub-strip at
 	// `at` (a fraction of the row's height: K = 1/2, V = 5/6 of a Q / K / V row); a collapsed gap of
 	// key rows gets one arrow for all of them, from a brace. Optionally the query row's Q sub-strip
-	// gets its own arrow. Only rows < keyCount are keys. With `around`, the arrows bundle above an
+	// gets its own arrow. Each row's arrow starts after a label beside its sub-strip ("q", "k" or "v":
+	// row | k →). Only rows < keyCount are keys. With `around`, the arrows bundle above an
 	// obstacle (a matrix between the rows and the target) and drop down to the target past it.
 	import { LAYOUT, lineHeight, linesHeight } from '#lib/layout.ts';
 	import type { RowLine } from '#lib/state/app.svelte.ts';
@@ -32,6 +33,10 @@
 	let { lines, keyCount, at, target, width, reach, tone, query, braces = true, around }: Props = $props();
 
 	const BRACE = 7;
+	/** room for the "q" / "k" / "v" label at the start of an arrow: row | k → */
+	const LABEL = 9;
+	/** the sub-strip a key arrow starts from: K for the scores, V for the value arrows */
+	const letter = $derived(tone === 'key' ? 'k' : 'v');
 
 	const curve = (x1: number, y1: number) => {
 		const x2 = width - 1;
@@ -48,14 +53,21 @@
 
 	const shapes = $derived.by(() => {
 		const arrows: string[] = [];
+		/** y of every key row's arrow, for its label */
+		const starts: number[] = [];
 		const gaps: { d: string; label: string; y: number }[] = [];
 		let queryArrow: { d: string; y: number } | null = null;
 		let y = 0;
 		for (const line of lines) {
 			const h = lineHeight(line);
 			// the Q sub-strip's center is at 1/6 of the row
-			if (line.kind === 'row' && line.row === query) queryArrow = { d: curve(-reach, y + h / 6), y: y + h / 6 };
-			if (line.kind === 'row' && line.row < keyCount) arrows.push(curve(-reach, y + h * at));
+			if (line.kind === 'row' && line.row === query) {
+				queryArrow = { d: curve(-reach + LABEL, y + h / 6), y: y + h / 6 };
+			}
+			if (line.kind === 'row' && line.row < keyCount) {
+				arrows.push(curve(-reach + LABEL, y + h * at));
+				starts.push(y + h * at);
+			}
 			if (line.kind === 'gap' && line.side === 'train' && !line.expanded) {
 				const [top, bottom, mid] = [y + 3, y + h - 3, y + h / 2];
 				const x = -reach + 1;
@@ -69,13 +81,17 @@
 			}
 			y += h;
 		}
-		return { arrows, gaps, queryArrow };
+		return { arrows, starts, gaps, queryArrow };
 	});
 </script>
 
 <svg class={tone} {width} height={Math.max(linesHeight(lines), LAYOUT.row)} aria-hidden="true">
 	{#each shapes.arrows as d}
 		<path class="arrow" {d} />
+	{/each}
+	<!-- each in line with its arrow, which starts right after it -->
+	{#each shapes.starts as y}
+		<text class="letter" x={-reach + 1} {y} dominant-baseline="central">{letter}</text>
 	{/each}
 	{#if braces}
 		{#each shapes.gaps as b}
@@ -85,7 +101,8 @@
 	{/if}
 	{#if shapes.queryArrow}
 		<path class="query" d={shapes.queryArrow.d} />
-		<text class="q" x={-reach + 2} y={shapes.queryArrow.y - 3}>q</text>
+		<!-- in line with the arrow, which starts right after it -->
+		<text class="q" x={-reach + 1} y={shapes.queryArrow.y} dominant-baseline="central">q</text>
 	{/if}
 	{#if shapes.arrows.length || shapes.queryArrow}
 		<path class="head" d="M {width - 7} {target - 3} L {width - 1} {target} L {width - 7} {target + 3} z" />
@@ -120,6 +137,10 @@
 	}
 	text.q {
 		fill: var(--series-2);
+		font-weight: 600;
+	}
+	text.letter {
+		fill: var(--tone);
 		font-weight: 600;
 	}
 	.brace {

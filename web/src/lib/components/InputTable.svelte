@@ -47,10 +47,6 @@
 		}
 	}
 
-	function toggle(side: 'train' | 'test') {
-		if (side === 'train') app.expandedTrain = !app.expandedTrain;
-		else app.expandedTest = !app.expandedTest;
-	}
 </script>
 
 <svelte:window onpointermove={moveDrag} onpointerup={() => (drag = null)} onpointercancel={() => (drag = null)} />
@@ -79,7 +75,7 @@
 			{#if line.kind === 'gap'}
 				<tr class="gap" class:test={line.side === 'test'}>
 					<td colspan={columns}>
-						<button aria-expanded={line.expanded} onclick={() => toggle(line.side)}>
+						<button aria-expanded={line.expanded} onclick={() => app.toggleGap(line.side)}>
 							{line.expanded ? '▴ hide' : '▾'} {line.count} {line.expanded ? '' : 'more '}{line.side} rows
 						</button>
 					</td>

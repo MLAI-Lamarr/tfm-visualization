@@ -132,10 +132,10 @@ export class App {
 		this.pinnedFrom = null;
 	}
 
-	/** Expand a collapsed gap of rows */
-	expandGap(side: 'train' | 'test') {
-		if (side === 'train') this.expandedTrain = true;
-		else this.expandedTest = true;
+	/** Show or hide the rows of one side's gap */
+	toggleGap(side: 'train' | 'test') {
+		if (side === 'train') this.expandedTrain = !this.expandedTrain;
+		else this.expandedTest = !this.expandedTest;
 	}
 
 	/** Why the current input can't be run, or '' */
