@@ -7,7 +7,8 @@
 	// listed key rows' K sub-strips (to the left), probabilities one softmax arrow from the scores
 	// row. When the row was pinned by a click in the attention matrix, the value arrows (from the
 	// key rows' V sub-strips into its row) run around the top of the scores matrix. Click a matrix
-	// row to pin it; hovering only shows the cell's value. A headline sits above each matrix.
+	// row to pin it; hovering only shows the cell's value. A headline sits above each matrix. Wide
+	// ribbons carry the attention matrix's rows on to the rows listed in the next column.
 	import { nr } from '#lib/numbering.ts';
 	import { linesHeight } from '#lib/layout.ts';
 	import { headMatrix } from '#lib/tensor.ts';
@@ -15,6 +16,7 @@
 	import { formatValue, robustMax } from '#lib/viz/domain.ts';
 	import Heatmap from '#lib/viz/Heatmap.svelte';
 	import RowArrows from '#lib/viz/RowArrows.svelte';
+	import RowRibbons from '#lib/viz/RowRibbons.svelte';
 	import AttentionBars from './AttentionBars.svelte';
 	import { focusMarks, heatmapSize, rowName, type RendererProps } from './props.ts';
 
@@ -29,6 +31,8 @@
 	/** room left of the matrix for the arrows; they start at the previous column (COLUMN_GAP left) */
 	const GUTTER = { attention_scores: 64, attention_probs: 44 } as Record<string, number>;
 	const COLUMN_GAP = 6;
+	/** room right of the attention matrix for the ribbons to the next column */
+	const RIBBONS = 140;
 
 	// a number: an equal head after a context rebuild (hover) keeps the view, so nothing is redrawn
 	const head = $derived(ctx.head);
@@ -93,6 +97,10 @@
 				shadeFromCol={ctx.trainSize} focus={[{ row: ctx.focus }]} onpick={pick} {label}
 				{describe} />
 		</div>
+		{#if stage.kind === 'attention_probs'}
+			<!-- every row of the matrix flows on to the rows listed in the next column -->
+			<RowRibbons lines={ctx.lines} rows={view.rows} {top} size={SIZE} width={RIBBONS} reach={COLUMN_GAP} {height} />
+		{/if}
 	</div>
 {/if}
 
