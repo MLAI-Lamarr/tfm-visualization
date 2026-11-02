@@ -1,15 +1,17 @@
 <script lang="ts">
 	// The enlarged view of one stage: the same renderer with room for every row and column. A stage
-	// with a breakdown shows its sub-steps instead, left to right, as wide row-aligned columns over
+	// with a breakdown shows the pinned row's computation (BreakdownMath), then its sub-steps, left to right, as wide row-aligned columns over
 	// the rows listed in the flow. A Q / K / V column shows its three matrices side by side, and an
 	// attention's probabilities are followed by what the flow leaves out (context, attention
 	// output) over every row, rows aligned, with arrows at the pinned row.
+	import { nr } from '#lib/numbering.ts';
 	import { afterAttention, flowColumns } from '#lib/flow.ts';
 	import { heatmapSize } from '#lib/renderers/props.ts';
 	import { PER_HEAD, RENDERERS } from '#lib/renderers/index.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { lineHeight } from '#lib/layout.ts';
 	import { fill } from '#lib/tensor.ts';
+	import BreakdownMath from './BreakdownMath.svelte';
 	import { renderContext } from './context.ts';
 
 	let { app }: { app: App } = $props();
@@ -48,7 +50,7 @@
 		<header>
 			<div>
 				<h2 id="stage-dialog-title">
-					{section.title}{section.per_layer ? ` ${app.layer}` : ''} · {stage?.title ??
+					{section.title}{section.per_layer ? ` ${nr(app.layer)}` : ''} · {stage?.title ??
 						qkv!.map((s) => s.title).join(' / ')}
 				</h2>
 				{#if stage?.formula && !attention}<div class="formula">{stage.formula}</div>{/if}
@@ -56,7 +58,7 @@
 			{#if perHead}
 				<div class="pager">
 					<button aria-label="Previous head" disabled={app.head === 0} onclick={() => (app.head -= 1)}>‹</button>
-					<span>Head {app.head} / {heads - 1}</span>
+					<span>Head {nr(app.head)} / {heads}</span>
 					<button aria-label="Next head" disabled={app.head === heads - 1} onclick={() => (app.head += 1)}>›</button>
 				</div>
 			{/if}
@@ -64,7 +66,7 @@
 		</header>
 		{#if qkv}
 			<p class="hint">
-				Every row's {qkv.map((s) => s.title.toLowerCase()).join(', ')} for head {app.head}. Hover a cell for its value;
+				Every row's {qkv.map((s) => s.title.toLowerCase()).join(', ')} for head {nr(app.head)}. Hover a cell for its value;
 				click a row to pin it.
 			</p>
 			<div class="matrices" data-testid="qkv">
@@ -85,7 +87,7 @@
 			{@const height = heatmapSize(rows, rows).height}
 			{@const y = ((app.focus + 0.5) / rows) * height}
 			<p class="hint">
-				Each row's attention over the train rows, then what it gathers: the context (P · V, head {app.head}) and
+				Each row's attention over the train rows, then what it gathers: the context (P · V, head {nr(app.head)}) and
 				the attention output (all heads), for every row. Hover a cell for its value; click a row to pin it.
 			</p>
 			<div class="attention" data-testid="attention-steps">
@@ -108,9 +110,13 @@
 				{/each}
 			</div>
 		{:else if stage?.breakdown}
+			{@const row = app.focus}
+			<BreakdownMath steps={stage.breakdown}
+				tensors={stage.breakdown.map((sub) => app.result!.outputs[fill(sub.output, app.layer)])}
+				{row} rowLabel="{row < app.result.trainSize ? 'train' : 'test'} row {nr(row)}" />
 			<p class="hint">
 				Each step for the rows listed in the flow (expand rows in the table to see more). Hover a value; click a
-				row to pin it.
+				row to pin it and show its computation above.
 			</p>
 			<div class="breakdown" data-testid="breakdown">
 				<div class="labels" aria-hidden="true">

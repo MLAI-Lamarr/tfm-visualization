@@ -1,18 +1,56 @@
 <script lang="ts">
 	// The forward pass left to right: the input table, then one header group per section of
 	// the manifest's structure. Every column stacks the same lines (lib/layout.ts), and bands behind the columns
-	// carry each row across the flow; the hovered and pinned rows are highlighted.
+	// carry each row across the flow; the hovered and pinned rows are highlighted. A click on a row's
+	// band where nothing else takes it (between columns, in the table) pins the row, one on a
+	// collapsed gap's band expands it; hovering a band highlights its row.
 	import { HEADER_HEIGHT, lineHeight } from '#lib/layout.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import FlowSection from './FlowSection.svelte';
+	import { bandAt, type BandHit } from '#lib/bands.ts';
 	import InputTable from './InputTable.svelte';
+	import RowDialog from './RowDialog.svelte';
 	import StageDialog from './StageDialog.svelte';
 
 	let { app }: { app: App } = $props();
+
+	/** elements that handle their own clicks, or areas without row bands */
+	const OWN_CLICKS =
+		'button, a, input, select, textarea, canvas, svg, [role="slider"], [role="img"], [role="presentation"], [data-no-bands], [data-split-handle]';
+
+	/** the band under a pointer event, unless an element on top handles the event itself */
+	function band(event: MouseEvent): BandHit | null {
+		const target = event.target as Element;
+		return target.closest(OWN_CLICKS) ? null : bandAt(event.clientX, event.clientY);
+	}
+
+	/** the pointer is over a band (which then sets the hovered row) */
+	let overBand = $state(false);
+
+	function move(event: PointerEvent) {
+		const hit = band(event);
+		if (hit?.kind === 'row') app.hover = hit.row;
+		else if (overBand) app.hover = null;
+		overBand = hit !== null;
+	}
+
+	function leave() {
+		if (overBand) app.hover = null;
+		overBand = false;
+	}
+
+	function click(event: MouseEvent) {
+		const hit = band(event);
+		if (hit?.kind === 'row') app.pick(hit.row);
+		else if (hit?.kind === 'gap') app.expandGap(hit.side);
+	}
 </script>
 
 <div class="scroll">
-	<div class="flow" class:stale={app.stale}>
+	<!-- the row index buttons in the table pin rows by keyboard -->
+	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+	<div class="flow" class:stale={app.stale} style:cursor={overBand ? 'pointer' : null} onclick={click}
+		onpointermove={move} onpointerleave={leave}>
 		<div class="bands" style:top="{HEADER_HEIGHT}px" aria-hidden="true">
 			{#each app.rowLines as line}
 				<div
@@ -23,6 +61,8 @@
 					class:hovered={line.kind === 'row' && line.row === app.hover}
 					class:pinned={line.kind === 'row' && app.result !== null && line.row === app.focus}
 					style:height="{lineHeight(line)}px"
+					data-band-row={line.kind === 'row' ? line.row : undefined}
+					data-band-gap={line.kind === 'gap' && !line.expanded ? line.side : undefined}
 				></div>
 			{/each}
 		</div>
@@ -39,7 +79,7 @@
 		{/if}
 	</div>
 </div>
-{#if app.result}<StageDialog {app} />{/if}
+{#if app.result}<StageDialog {app} /><RowDialog {app} />{/if}
 
 <style>
 	.scroll {

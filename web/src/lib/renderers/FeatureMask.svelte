@@ -4,9 +4,16 @@
 	import { linesHeight } from '#lib/layout.ts';
 	import { batchRow } from '#lib/tensor.ts';
 	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
-	import { stripWidth, type RendererProps } from './props.ts';
+	import { bandRowAt } from '#lib/bands.ts';
+	import { pickRow, stripWidth, type RendererProps } from './props.ts';
 
-	let { tensor, ctx }: RendererProps = $props();
+	let { tensor, stage, ctx }: RendererProps = $props();
+
+	/** the mask is not per row: a click opens the row dialog of the row whose band is under the pointer */
+	function click(event: MouseEvent) {
+		const row = bandRowAt(event.clientX, event.clientY);
+		if (row !== null) pickRow(ctx, stage)(row);
+	}
 
 	const view = $derived(batchRow(tensor));
 </script>
@@ -25,7 +32,8 @@
 {:else}
 	<!-- one value per feature, not per row: a stripe per feature over all rows, as wide as the
 	     feature columns of the neighbouring per-feature stages -->
-	<div class="stripes" style:height="{linesHeight(ctx.lines)}px" style:width="{stripWidth(view.cols, ctx)}px">
+	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+	<div class="stripes" onclick={click} style:height="{linesHeight(ctx.lines)}px" style:width="{stripWidth(view.cols, ctx)}px">
 		{#each { length: view.cols } as _, c}
 			{@const kept = view.get(0, c) !== 0}
 			{@const lines = [ctx.featureNames[c] ?? `feature ${c}`, kept ? 'kept' : 'dropped: constant on the train rows']}
@@ -48,6 +56,7 @@
 	}
 	.stripe {
 		flex: 1;
+		cursor: pointer;
 		border-radius: 2px;
 		background: color-mix(in srgb, var(--good) 22%, transparent);
 	}

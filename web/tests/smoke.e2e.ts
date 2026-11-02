@@ -50,9 +50,9 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await expect(scores.locator('svg.value')).toHaveCount(0);
 	await page.locator('[data-stage="probs"] canvas').click({ position: { x: 20, y: 280 } });
 	await expect(scores.locator('svg.value .arrow')).toHaveCount(11);
-	await page.getByRole('button', { name: 'Pin row 53' }).click();
+	await page.getByRole('button', { name: 'Pin row 54' }).click();
 	await expect(scores.locator('svg.value')).toHaveCount(0);
-	await page.getByRole('button', { name: 'Pin row 53' }).click(); // unpin
+	await page.getByRole('button', { name: 'Pin row 54' }).click(); // unpin
 	await expect(page.getByRole('button', { name: 'Collapse Embedding' })).toHaveCount(0); // one stage: nothing to collapse
 	await page.getByRole('button', { name: 'Collapse Prediction' }).click();
 	await expect(page.locator('[data-col="logit-lens"]')).toHaveCount(0);
@@ -74,22 +74,22 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await expect(page.locator('thead th.num')).toHaveCount(4);
 
 	// navigation: layer pager (header and logit-lens summary), head pager, enlarged stage
-	await page.getByRole('button', { name: 'Layer 5' }).click();
-	await expect(page.getByTestId('layer')).toHaveText('Layer 5 / 11');
-	await expect(page.locator('[data-section="layer"] h2')).toHaveText('Layer 5');
+	await page.getByRole('button', { name: 'Layer 6' }).click();
+	await expect(page.getByTestId('layer')).toHaveText('Layer 6 / 12');
+	await expect(page.locator('[data-section="layer"] h2')).toHaveText('Layer 6');
 	await page.getByRole('button', { name: 'Next layer' }).click();
-	await expect(page.getByTestId('layer')).toHaveText('Layer 6 / 11');
+	await expect(page.getByTestId('layer')).toHaveText('Layer 7 / 12');
 	for (const head of [1, 2, 3]) {
 		await page.getByRole('button', { name: 'Next head' }).click();
-		await expect(page.getByTestId('head')).toHaveText(`Head ${head} / 3`);
+		await expect(page.getByTestId('head')).toHaveText(`Head ${head + 1} / 4`);
 	}
 	await page.locator('[data-stage="qkv-scores"] .title').click();
-	await expect(page.getByRole('dialog')).toContainText('Layer 6 · Query / Key / Value');
+	await expect(page.getByRole('dialog')).toContainText('Layer 7 · Query / Key / Value');
 	await expect(page.getByTestId('qkv').locator('canvas')).toHaveCount(3);
 	await page.keyboard.press('Escape');
 	await page.locator('[data-stage="probs"] .title').click();
-	await expect(page.getByRole('dialog')).toContainText('Layer 6 · Attention');
-	await expect(page.getByRole('dialog')).toContainText('Head 3 / 3');
+	await expect(page.getByRole('dialog')).toContainText('Layer 7 · Attention');
+	await expect(page.getByRole('dialog')).toContainText('Head 4 / 4');
 	// probabilities, then context and attention output over every row, joined at the pinned row
 	await expect(page.getByTestId('attention-steps').locator('[data-step]')).toHaveCount(3);
 	await expect(page.getByTestId('attention-steps').locator('.row-arrow')).toHaveCount(2);
@@ -97,28 +97,39 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await expect(page.getByRole('dialog')).toBeHidden();
 
 	// hover highlights the row across the flow; click pins it
-	await page.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'Pin row 53' }) }).hover();
+	await page.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'Pin row 54' }) }).hover();
 	await expect(page.locator('.band.hovered')).toHaveCount(1);
-	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 50');
-	await page.getByRole('button', { name: 'Pin row 52' }).click();
-	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 52');
-	await page.getByRole('button', { name: 'Pin row 47' }).click();
-	await expect(page.getByTestId('accuracy-caption')).toContainText('Train row 47');
-	await page.getByRole('button', { name: 'Pin row 47' }).click(); // unpin: back to the first test row
-	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 50');
+	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 51');
+	await page.getByRole('button', { name: 'Pin row 53' }).click();
+	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 53');
+	await page.getByRole('button', { name: 'Pin row 48' }).click();
+	await expect(page.getByTestId('accuracy-caption')).toContainText('Train row 48');
+	await page.getByRole('button', { name: 'Pin row 48' }).click(); // unpin: back to the first test row
+	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 51');
 
 	// logit lens per row: a cell pins its row and shows its layer (cells are 5 px + 1 px gap)
 	const lensRows = page.locator('[data-col="logit-lens"] svg[role="presentation"]');
 	await expect(lensRows).toHaveCount(20);
 	await lensRows.nth(12).click({ position: { x: 4 * 6 + 2, y: 10 } }); // row 52 (after rows 40-51), layer 4
-	await expect(page.getByTestId('layer')).toHaveText('Layer 4 / 11');
-	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 52');
+	await expect(page.getByTestId('layer')).toHaveText('Layer 5 / 12');
+	await expect(page.getByTestId('accuracy-caption')).toContainText('Test row 53');
+	// ... and opens that probe's row dialog
+	await expect(page.getByTestId('row-dialog')).toContainText('Logit lens · layer 5 probe');
+	await page.keyboard.press('Escape');
+	await expect(page.getByTestId('row-dialog')).toBeHidden();
 
 	// add & norm breakdown: every step as a row-aligned column
 	await page.locator('[data-stage="post_attn"] .title').click();
-	await expect(page.getByRole('dialog')).toContainText('Layer 4 · Add & norm');
+	await expect(page.getByRole('dialog')).toContainText('Layer 5 · Add & norm');
 	await expect(page.getByTestId('breakdown').locator('[data-step]')).toHaveCount(7);
 	await expect(page.getByTestId('breakdown').locator('canvas').first()).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog')).toBeHidden();
+	// clicking a residual arc's label opens the same breakdown, starting with the pinned row's math
+	await page.locator('[data-section="layer"] .residual text').last().click();
+	await expect(page.getByRole('dialog')).toContainText('Layer 5 · Add & norm');
+	await expect(page.getByTestId('breakdown-math')).toContainText('The computation for test row 53');
+	await expect(page.getByTestId('breakdown-math').locator('.formula')).toHaveCount(7);
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('dialog')).toBeHidden();
 

@@ -20,7 +20,7 @@
 	>
 		<span class="text">{#if stage.kind === 'add_norm'}<span class="plus" aria-hidden="true">⊕</span>{/if}{stage.title}</span>
 	</button>
-	<Renderer {tensor} {stage} ctx={renderContext(app, false)} />
+	<Renderer {tensor} {stage} ctx={renderContext(app, false, 1, section)} />
 </div>
 
 <style>

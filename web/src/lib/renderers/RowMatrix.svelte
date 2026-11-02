@@ -1,5 +1,6 @@
 <script lang="ts">
 	// (rows, batch, dim): one strip per row, signed values on a diverging scale.
+	import { nr } from '#lib/numbering.ts';
 	import { rowMatrix } from '#lib/tensor.ts';
 	import ColorLegend from '#lib/viz/ColorLegend.svelte';
 	import { formatValue, robustMax } from '#lib/viz/domain.ts';
@@ -12,7 +13,7 @@
 	const view = $derived(rowMatrix(tensor));
 	const domain = $derived(robustMax(view));
 	const colName = (c: number) =>
-		view.cols === ctx.featureNames.length ? ctx.featureNames[c] : view.cols === 1 ? stage.title : `dim ${c}`;
+		view.cols === ctx.featureNames.length ? ctx.featureNames[c] : view.cols === 1 ? stage.title : `dim ${nr(c)}`;
 	const describe = (r: number, c: number, v: number) => [rowName(r, ctx), `${colName(c)}: ${formatValue(v)}`];
 	const label = $derived(`${stage.title}: ${view.rows} rows × ${view.cols} dimensions`);
 </script>
@@ -22,5 +23,5 @@
 		focus={focusMarks(ctx)} onpick={ctx.pick} {label} {describe} />
 	<ColorLegend kind="diverging" {domain} />
 {:else}
-	<RowStrips {view} kind="diverging" {domain} width={stripWidth(view.cols, ctx)} {describe} {label} {...stripProps(ctx)} />
+	<RowStrips {view} kind="diverging" {domain} width={stripWidth(view.cols, ctx)} {describe} {label} {...stripProps(ctx, stage)} />
 {/if}

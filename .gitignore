@@ -5,3 +5,4 @@ __pycache__/
 exports/
 weights/
 web/node_modules/
+.run/

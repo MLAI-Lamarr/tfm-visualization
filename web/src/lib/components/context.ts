@@ -1,8 +1,9 @@
 import type { RenderContext } from '#lib/renderers/props.ts';
 import type { App } from '#lib/state/app.svelte.ts';
+import type { Section } from '#lib/types.ts';
 
-/** The render context for the latest result. */
-export function renderContext(app: App, large: boolean, scale = 1): RenderContext {
+/** The render context for the latest result. With `section` (flow columns), a click on a row opens its row dialog. */
+export function renderContext(app: App, large: boolean, scale = 1, section?: Section): RenderContext {
 	return {
 		trainSize: app.result!.trainSize,
 		classNames: app.dataset!.class_names,
@@ -15,6 +16,10 @@ export function renderContext(app: App, large: boolean, scale = 1): RenderContex
 		pinnedFrom: app.pinnedFrom,
 		setHover: (row) => (app.hover = row),
 		large,
-		scale
+		scale,
+		inspect: section
+			? (row, stage) =>
+					app.inspect(row, { kind: 'stage', section: section.id, stage: stage.id, layer: section.per_layer ? app.layer : null })
+			: undefined
 	};
 }

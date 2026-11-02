@@ -4,6 +4,7 @@
 	// y and, for test rows, the prediction ŷ. Drag the border (or use the arrow keys on it) to
 	// move the split. Its lines are the flow's lines, so every stage column aligns to its rows.
 	// Click a row's index to pin it.
+	import { nr } from '#lib/numbering.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { at } from '#lib/tensor.ts';
 	import { tick } from 'svelte';
@@ -111,11 +112,11 @@
 						<button
 							class="focus"
 							class:pinned={app.result !== null && r === app.focus}
-							aria-label="Pin row {r}"
+							aria-label="Pin row {nr(r)}"
 							aria-pressed={app.pinned === r}
 							title="Pin this row in the forward pass"
 							onclick={() => app.pick(r)}
-						>{r}</button>
+						>{nr(r)}</button>
 					</td>
 					{#each features as c}<td class="num">{format(app.rows[r][c])}</td>{/each}
 					{#if hidden > 0 && !app.expandedFeatures}<td class="more muted">…</td>{:else if hidden > 0}<td></td>{/if}

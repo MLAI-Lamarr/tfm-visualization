@@ -8,6 +8,7 @@
 	// row. When the row was pinned by a click in the attention matrix, the value arrows (from the
 	// key rows' V sub-strips into its row) run around the top of the scores matrix. Click a matrix
 	// row to pin it; hovering only shows the cell's value. A headline sits above each matrix.
+	import { nr } from '#lib/numbering.ts';
 	import { linesHeight } from '#lib/layout.ts';
 	import { headMatrix } from '#lib/tensor.ts';
 	import ColorLegend from '#lib/viz/ColorLegend.svelte';
@@ -37,11 +38,11 @@
 	const kind = $derived(signed ? 'diverging' : 'sequential');
 	const domain = $derived(robustMax(view, ctx.trainSize));
 	const describe = (r: number, c: number, v: number) => [
-		`${rowName(r, ctx)} → row ${c}`,
-		`head ${ctx.head}: ${formatValue(v)}`,
+		`${rowName(r, ctx)} → row ${nr(c)}`,
+		`head ${nr(ctx.head)}: ${formatValue(v)}`,
 		...(c >= ctx.trainSize ? ['key is a test row: masked'] : [])
 	];
-	const label = $derived(`${stage.title}, head ${ctx.head}: ${view.rows} queries × ${view.cols} keys`);
+	const label = $derived(`${stage.title}, head ${nr(ctx.head)}: ${view.rows} queries × ${view.cols} keys`);
 
 	const gutter = $derived(GUTTER[stage.kind] ?? 0);
 	const height = $derived(Math.max(linesHeight(ctx.lines), SIZE));
@@ -64,7 +65,8 @@
 	<ColorLegend {kind} {domain} />
 	<div class="bars"><AttentionBars {view} row={ctx.focus} {ctx} title={stage.title} /></div>
 {:else}
-	<div class="flow" style:height="{height}px">
+	<!-- no row bands here: clicks next to the matrix don't pin a row (components/Flow.svelte) -->
+	<div class="flow" data-no-bands style:height="{height}px">
 		{#if stage.kind === 'attention_scores'}
 			<RowArrows lines={ctx.lines} keyCount={ctx.trainSize} at={1 / 2} {target} width={gutter} reach={COLUMN_GAP}
 				tone="key" query={ctx.focus} />

@@ -7,9 +7,9 @@
 	import { classColor } from '#lib/viz/colors.ts';
 	import { theme } from '#lib/viz/theme.svelte.ts';
 	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
-	import { focusMarks, rowName, TRAIN_ROW_NOTE, type RendererProps } from './props.ts';
+	import { focusMarks, pickRow, rowName, TRAIN_ROW_NOTE, type RendererProps } from './props.ts';
 
-	let { tensor, ctx }: RendererProps = $props();
+	let { tensor, stage, ctx }: RendererProps = $props();
 
 	const FLOW_WIDTH = 50;
 	const view = $derived(rowMatrix(tensor));
@@ -38,7 +38,7 @@
 			tooltip.hide();
 			ctx.setHover(null);
 		}}
-		onclick={() => ctx.pick(r)}
+		onclick={() => pickRow(ctx, stage)(r)}
 	>
 		{#if r < ctx.trainSize}
 			<span class="train" style:flex-grow="1"></span>

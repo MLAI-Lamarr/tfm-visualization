@@ -3,6 +3,7 @@
 	// consecutive rows share a heatmap, the train/test border becomes a spacer and a collapsed gap a
 	// "⋮" for its hidden rows.
 	// With `rowSpan` > 1, the view has `rowSpan` stacked sub-strips (canvas rows) per row.
+	import { nr } from '#lib/numbering.ts';
 	import { blocks, LAYOUT } from '#lib/layout.ts';
 	import type { RowLine } from '#lib/state/app.svelte.ts';
 	import type { MatrixView } from '#lib/tensor.ts';
@@ -59,7 +60,7 @@
 				describe={(r, c, v, s) => describe(r + b.from, c, v, s)}
 				onpick={(r) => onpick(r + b.from)}
 				onhoverrow={(r) => onhover(r === null ? null : r + b.from)}
-				label={`${label}, rows ${b.from}–${b.to - 1}`}
+				label={`${label}, rows ${nr(b.from)}–${b.to}`}
 			/>
 		{/if}
 	{/each}

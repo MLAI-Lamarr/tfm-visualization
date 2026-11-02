@@ -2,6 +2,7 @@
 	// Logit-lens summary: per layer, the probe's class probabilities for the pinned row (stacked
 	// column) and the probe's test accuracy; the final decoder last. Click a layer to show it in
 	// the flow.
+	import { nr } from '#lib/numbering.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { at, fill } from '#lib/tensor.ts';
 	import ClassLegend from '#lib/viz/ClassLegend.svelte';
@@ -23,7 +24,7 @@
 	const columns = $derived([
 		...Array.from({ length: structure.layers.count }, (_, l) => ({
 			layer: l as number | null,
-			name: `L${l}`,
+			name: `L${nr(l)}`,
 			probs: outputs[fill(structure.layers.probs, l)],
 			accuracy: at(outputs[fill(structure.layers.accuracy, l)], 0)
 		})),
@@ -38,12 +39,12 @@
 			return { k, y, h };
 		});
 	};
-	const rowLabel = $derived(`${row < app.result!.trainSize ? 'train' : 'test'} row ${row}`);
+	const rowLabel = $derived(`${row < app.result!.trainSize ? 'train' : 'test'} row ${nr(row)}`);
 	const pct = (v: number) => (Number.isNaN(v) ? '–' : `${(100 * v).toFixed(0)}%`);
 
 	function describe(column: (typeof columns)[number]) {
 		return [
-			`${column.layer === null ? 'Final decoder' : `Probe of layer ${column.layer}`}, ${rowLabel}`,
+			`${column.layer === null ? 'Final decoder' : `Probe of layer ${nr(column.layer)}`}, ${rowLabel}`,
 			...(train ? [TRAIN_ROW_NOTE] : classes.map((name, k) => `${name}: ${(100 * at(column.probs, row, 0, k)).toFixed(1)}%`)),
 			`test accuracy: ${pct(column.accuracy)}`
 		];
@@ -67,7 +68,7 @@
 					class:selected={column.layer === app.layer}
 					class:final={column.layer === null}
 					disabled={column.layer === null}
-					aria-label={column.layer === null ? 'Final prediction' : `Layer ${column.layer}`}
+					aria-label={column.layer === null ? 'Final prediction' : `Layer ${nr(column.layer)}`}
 					onclick={() => column.layer !== null && (app.layer = column.layer)}
 					onpointermove={(e) => tooltip.show(e, describe(column))}
 					onpointerleave={() => tooltip.hide()}

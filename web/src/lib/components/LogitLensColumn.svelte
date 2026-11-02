@@ -1,8 +1,10 @@
 <script lang="ts">
-	// The logit lens per row: for every listed row, each layer's probe probabilities (L0 … L11)
+	// The logit lens per row: for every listed row, each layer's probe probabilities (L1 … L12)
 	// and the final decoder's (Out) as small stacked columns, the shown layer outlined. Below the
-	// rows, each probe's test accuracy. Click a cell to pin its row and show its layer. Train rows
+	// rows, each probe's test accuracy. Click a cell to pin its row, show its layer and open the row
+	// dialog of that probe (or, for Out, of the section's prediction stage). Train rows
 	// are gray: their label is part of the input, so their outputs are no predictions.
+	import { nr } from '#lib/numbering.ts';
 	import { blocks, LAYOUT } from '#lib/layout.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { at, fill } from '#lib/tensor.ts';
@@ -10,8 +12,9 @@
 	import { theme } from '#lib/viz/theme.svelte.ts';
 	import { TRAIN_ROW_NOTE } from '#lib/renderers/props.ts';
 	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
+	import type { Section } from '#lib/types.ts';
 
-	let { app }: { app: App } = $props();
+	let { app, section }: { app: App; section: Section } = $props();
 
 	const CELL = 5;
 	const GAP = 1;
@@ -24,7 +27,7 @@
 	const columns = $derived([
 		...Array.from({ length: structure.layers.count }, (_, l) => ({
 			layer: l as number | null,
-			name: `Layer ${l} probe`,
+			name: `Layer ${nr(l)} probe`,
 			probs: outputs[fill(structure.layers.probs, l)],
 			accuracy: at(outputs[fill(structure.layers.accuracy, l)], 0)
 		})),
@@ -57,7 +60,7 @@
 		const column = columns[columnAt(event)];
 		const train = row < app.result!.trainSize;
 		tooltip.show(event, [
-			`${column.name}, ${train ? 'train' : 'test'} row ${row}`,
+			`${column.name}, ${train ? 'train' : 'test'} row ${nr(row)}`,
 			...(train ? [TRAIN_ROW_NOTE] : classes.map((name, k) => `${name}: ${(100 * at(column.probs, row, 0, k)).toFixed(1)}%`))
 		]);
 		app.hover = row;
@@ -65,14 +68,18 @@
 
 	function click(event: MouseEvent, row: number) {
 		const column = columns[columnAt(event)];
-		if (column.layer !== null) app.layer = column.layer;
-		app.pinned = row;
+		app.inspect(
+			row,
+			column.layer !== null
+				? { kind: 'probe', layer: column.layer }
+				: { kind: 'stage', section: section.id, stage: section.stages.at(-1)!.id, layer: null }
+		);
 	}
 </script>
 
 <div class="column" data-col="logit-lens">
-	<div class="title" title="Each layer's probe prediction per row (L0 … L{structure.layers.count - 1}), then the final output">
-		<span>L0 … L{structure.layers.count - 1} · Out</span>
+	<div class="title" title="Each layer's probe prediction per row (L1 … L{structure.layers.count}), then the final output">
+		<span>L1 … L{structure.layers.count} · Out</span>
 	</div>
 	{#each blocks(app.rowLines) as b}
 		{#if b.kind === 'space'}

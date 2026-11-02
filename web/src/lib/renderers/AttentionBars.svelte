@@ -1,5 +1,6 @@
 <script lang="ts">
 	// One query row's values over the train-row keys, as columns from a shared baseline.
+	import { nr } from '#lib/numbering.ts';
 	import type { MatrixView } from '#lib/tensor.ts';
 	import { formatValue } from '#lib/viz/domain.ts';
 	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
@@ -18,9 +19,9 @@
 </script>
 
 <figure>
-	<figcaption>{title} of {rowName(row, ctx)} over the train rows (head {ctx.head})</figcaption>
+	<figcaption>{title} of {rowName(row, ctx)} over the train rows (head {nr(ctx.head)})</figcaption>
 	<svg viewBox="0 0 {width} {HEIGHT}" style:max-width="{width}px" role="img"
-		aria-label="{title} of row {row} over {keys.length} train rows">
+		aria-label="{title} of row {nr(row)} over {keys.length} train rows">
 		<line x1="0" x2={width} y1={base} y2={base} class="baseline" />
 		{#each keys as v, c}
 			{@const h = Math.abs(v) * scaleY}

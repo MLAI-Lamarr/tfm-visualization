@@ -6,6 +6,7 @@
 import { loadDataset, loadIndex, loadManifest, modelUrl } from '#lib/data.ts';
 import { Engine } from '#lib/engine/engine.ts';
 import { buildFeeds } from '#lib/feeds.ts';
+import type { RowTarget } from '#lib/rowview.ts';
 import type { Dataset, Manifest, Stage, Tensors } from '#lib/types.ts';
 import { SECTION_VIEW } from '#lib/view.ts';
 
@@ -62,6 +63,8 @@ export class App {
 	collapsed = $state<Record<string, boolean>>({});
 	/** the stage shown enlarged, by section and stage id */
 	expanded = $state<{ section: string; stage: string } | null>(null);
+	/** the stage whose computation for the pinned row is shown in the row dialog */
+	inspected = $state.raw<RowTarget | null>(null);
 
 	private engine: Engine | null = null;
 	private timer: ReturnType<typeof setTimeout> | undefined;
@@ -112,6 +115,27 @@ export class App {
 		const unpin = this.pinned === row && this.pinnedFrom === from;
 		this.pinned = unpin ? null : row;
 		this.pinnedFrom = unpin ? null : from;
+	}
+
+	/** Pin a row (no toggle) and show how `target` computed it in the row dialog */
+	inspect(row: number, target: RowTarget) {
+		this.pinned = row;
+		this.pinnedFrom = null;
+		if (target.layer !== null) this.layer = target.layer;
+		this.inspected = target;
+	}
+
+	/** Pin the row `delta` rows from the focused one, clamped to the rows */
+	step(delta: number) {
+		const rows = this.result?.rows ?? 0;
+		this.pinned = Math.min(Math.max(this.focus + delta, 0), rows - 1);
+		this.pinnedFrom = null;
+	}
+
+	/** Expand a collapsed gap of rows */
+	expandGap(side: 'train' | 'test') {
+		if (side === 'train') this.expandedTrain = true;
+		else this.expandedTest = true;
 	}
 
 	/** Why the current input can't be run, or '' */

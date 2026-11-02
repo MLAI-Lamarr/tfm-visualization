@@ -1,5 +1,6 @@
 <script lang="ts">
 	// (batch, heads, rows, dim): the selected head's rows x head_dim matrix.
+	import { nr } from '#lib/numbering.ts';
 	import { headMatrix } from '#lib/tensor.ts';
 	import ColorLegend from '#lib/viz/ColorLegend.svelte';
 	import { formatValue, robustMax } from '#lib/viz/domain.ts';
@@ -11,8 +12,8 @@
 
 	const view = $derived(headMatrix(tensor, ctx.head));
 	const domain = $derived(robustMax(view));
-	const describe = (r: number, c: number, v: number) => [rowName(r, ctx), `head ${ctx.head}, dim ${c}: ${formatValue(v)}`];
-	const label = $derived(`${stage.title}, head ${ctx.head}: ${view.rows} rows × ${view.cols} dimensions`);
+	const describe = (r: number, c: number, v: number) => [rowName(r, ctx), `head ${nr(ctx.head)}, dim ${nr(c)}: ${formatValue(v)}`];
+	const label = $derived(`${stage.title}, head ${nr(ctx.head)}: ${view.rows} rows × ${view.cols} dimensions`);
 </script>
 
 {#if ctx.large}
@@ -20,5 +21,5 @@
 		focus={focusMarks(ctx)} onpick={ctx.pick} {label} {describe} />
 	<ColorLegend kind="diverging" {domain} />
 {:else}
-	<RowStrips {view} kind="diverging" {domain} width={stripWidth(view.cols, ctx)} {describe} {label} {...stripProps(ctx)} />
+	<RowStrips {view} kind="diverging" {domain} width={stripWidth(view.cols, ctx)} {describe} {label} {...stripProps(ctx, stage)} />
 {/if}

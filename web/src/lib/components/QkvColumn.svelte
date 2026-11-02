@@ -2,6 +2,7 @@
 	// The query, key and value of one attention as one flow column: per row three stacked
 	// sub-strips (Q, K, V) of the selected head. Each sub-strip has its own color domain; the title
 	// click opens the three matrices side by side.
+	import { nr } from '#lib/numbering.ts';
 	import type { FlowColumn } from '#lib/flow.ts';
 	import { rowName, stripProps, stripWidth } from '#lib/renderers/props.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
@@ -26,13 +27,13 @@
 	});
 	const describe = (r: number, c: number, _v: number, sub: number) => [
 		rowName(r, ctx),
-		`${stages[sub].title}, head ${ctx.head}, dim ${c}: ${formatValue(views[sub].get(r, c))}`
+		`${stages[sub].title}, head ${nr(ctx.head)}, dim ${nr(c)}: ${formatValue(views[sub].get(r, c))}`
 	];
 	const title = $derived(stages.map((s) => s.title).join(' / '));
 	const hint = $derived(
 		[...stages.map((s) => `${s.title}: ${s.formula}`), `Per row from top: ${title} (click to enlarge)`].join('\n')
 	);
-	const label = $derived(`${title}, head ${ctx.head}: ${views[0].rows} rows × ${views[0].cols} dimensions each`);
+	const label = $derived(`${title}, head ${nr(ctx.head)}: ${views[0].rows} rows × ${views[0].cols} dimensions each`);
 </script>
 
 <div class="column stage" data-col={column.id} data-stage={column.id}>
@@ -44,7 +45,8 @@
 		<span class="text">Q · K · V</span>
 	</button>
 	<RowStrips {view} kind="diverging" domain={1} width={stripWidth(view.cols, ctx)} rowSpan={3} {describe} {label}
-		{...stripProps(ctx)} />
+		{...stripProps(ctx, column.query)}
+		onpick={(row) => app.inspect(row, { kind: 'stage', section: section.id, stage: column.id, layer: app.layer })} />
 </div>
 
 <style>

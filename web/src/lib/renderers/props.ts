@@ -1,5 +1,6 @@
 import type { RowLine } from '#lib/state/app.svelte.ts';
 import type { Stage, TensorData } from '#lib/types.ts';
+import { nr } from '#lib/numbering.ts';
 
 /** Where and how a stage is shown; the same for every renderer. */
 export interface RenderContext {
@@ -18,6 +19,8 @@ export interface RenderContext {
 	/** the stage whose view the pinned row was clicked in */
 	pinnedFrom: Stage | null;
 	setHover: (row: number | null) => void;
+	/** pin a row and open the row dialog for `stage` (flow columns only); else a click pins the row */
+	inspect?: (row: number, stage: Stage) => void;
 	/** flow column (false) or enlarged dialog (true) */
 	large: boolean;
 	/** width factor: flow columns (wider in a breakdown), or the enlarged heatmap's maximum width */
@@ -30,7 +33,7 @@ export interface RendererProps {
 	ctx: RenderContext;
 }
 
-export const rowName = (r: number, ctx: RenderContext) => `Row ${r} (${r < ctx.trainSize ? 'train' : 'test'})`;
+export const rowName = (r: number, ctx: RenderContext) => `Row ${nr(r)} (${r < ctx.trainSize ? 'train' : 'test'})`;
 
 /** Why train rows show no prediction: their own label is part of the input */
 export const TRAIN_ROW_NOTE = 'Train row: its label is part of the input, so the model makes no prediction for it';
@@ -50,11 +53,15 @@ export function heatmapSize(rows: number, cols: number, scale = 1) {
 	};
 }
 
+/** A click on a row of `stage`: open its row dialog in the flow, else pin the row */
+export const pickRow = (ctx: RenderContext, stage: Stage) => (row: number) =>
+	ctx.inspect ? ctx.inspect(row, stage) : ctx.pick(row);
+
 /** Props RowStrips takes from the context */
-export const stripProps = (ctx: RenderContext) => ({
+export const stripProps = (ctx: RenderContext, stage: Stage) => ({
 	lines: ctx.lines,
 	focus: ctx.focus,
 	hover: ctx.hover,
-	onpick: (row: number) => ctx.pick(row),
+	onpick: pickRow(ctx, stage),
 	onhover: ctx.setHover
 });

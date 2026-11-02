@@ -5,11 +5,12 @@
 	// stage, Q / K / V of an attention share one). Collapsed, it
 	// shows only its last stage (its output) and no logit lens; sections where that changes nothing
 	// get no toggle. With a logit lens (SECTION_VIEW), a last part shows every layer's probe prediction per row.
+	import { nr } from '#lib/numbering.ts';
 	import { flowColumns, leadStage, type FlowColumn } from '#lib/flow.ts';
 	import { LAYOUT } from '#lib/layout.ts';
 	import { PER_HEAD } from '#lib/renderers/index.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
-	import type { Section } from '#lib/types.ts';
+	import type { Section, Stage } from '#lib/types.ts';
 	import { SECTION_VIEW } from '#lib/view.ts';
 	import LogitLensColumn from './LogitLensColumn.svelte';
 	import QkvColumn from './QkvColumn.svelte';
@@ -60,12 +61,26 @@
 			const target = columns[stage.id];
 			const from = stage.kind === 'add_norm' ? stage.inputs?.x : undefined;
 			if (!target || !from) return [];
-			const source = from === 'input' ? { x: -8, width: 0 } : columns[from];
+			const source = from === 'input' ? { x: 0, width: 0 } : columns[from];
 			if (!source) return [];
-			return [{ id: stage.id, x1: source.x + source.width / 2, x2: target.x + target.width / 2 }];
+			// leave right of the source's center and land left of the target's, so an arc landing on a
+			// column never meets the one leaving it
+			return [{ stage, x1: source.x + source.width * 0.65, x2: target.x + target.width * 0.35 }];
 		})
 	);
 	const ARC = LAYOUT.arc;
+	/** height of the arc's straight run (and its label) */
+	const PEAK = 5;
+	/** every arc has the same shape: a rounded rise, a straight run at PEAK, and a rounded fall that lands
+	 * at 45° (narrow arcs only shrink the rise and fall); orient="auto" turns the arrowhead along it */
+	function arcPath(x1: number, x2: number) {
+		const k = Math.min(2 * (ARC - PEAK), (x2 - x1) / 2);
+		return `M ${x1} ${ARC} Q ${x1 + k / 2} ${PEAK}, ${x1 + k} ${PEAK} L ${x2 - k} ${PEAK} Q ${x2 - k / 2} ${PEAK}, ${x2} ${ARC}`;
+	}
+
+	function open(stage: Stage) {
+		app.expanded = { section: section.id, stage: stage.id };
+	}
 </script>
 
 <section class="section" data-section={section.id} bind:this={element}>
@@ -79,11 +94,11 @@
 				onclick={() => (app.collapsed[section.id] = !collapsed)}
 			>{collapsed ? '▸' : '▾'}</button>
 		{/if}
-		<h2>{section.title}{section.per_layer ? ` ${app.layer}` : ''}</h2>
+		<h2>{section.title}{section.per_layer ? ` ${nr(app.layer)}` : ''}</h2>
 		{#if section.per_layer}
 			<div class="pager">
 				<button aria-label="Previous layer" disabled={app.layer === 0} onclick={() => (app.layer -= 1)}>‹</button>
-				<span data-testid="layer">Layer {app.layer} / {structure.layers.count - 1}</span>
+				<span data-testid="layer">Layer {nr(app.layer)} / {structure.layers.count}</span>
 				<button aria-label="Next layer" disabled={app.layer === structure.layers.count - 1}
 					onclick={() => (app.layer += 1)}>›</button>
 			</div>
@@ -97,7 +112,7 @@
 					{#if part.perHead}
 						<span class="pager">
 							<button aria-label="Previous head" disabled={app.head === 0} onclick={() => (app.head -= 1)}>‹</button>
-							<span data-testid="head">Head {app.head} / {structure.layers.heads - 1}</span>
+							<span data-testid="head">Head {nr(app.head)} / {structure.layers.heads}</span>
 							<button aria-label="Next head" disabled={app.head === structure.layers.heads - 1}
 								onclick={() => (app.head += 1)}>›</button>
 						</span>
@@ -117,19 +132,29 @@
 		{#if logitLens && !collapsed}
 			<div class="part" data-part="Logit lens">
 				<div class="part-title"><span class="name">Logit lens</span></div>
-				<div class="columns" style:margin-top="{ARC}px"><LogitLensColumn {app} /></div>
+				<div class="columns" style:margin-top="{ARC}px"><LogitLensColumn {app} {section} /></div>
 			</div>
 		{/if}
 	</div>
-	<svg class="arcs" height={ARC} aria-hidden="true">
+	<svg class="arcs" height={ARC}>
 		<defs>
-			<marker id="arrow-{section.id}" viewBox="0 0 6 6" refX="3" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-				<path d="M0 0 L3 6 L6 0" />
+			<!-- drawn pointing along +x; orient="auto" turns it to the path's end direction (down) -->
+			<marker id="arrow-{section.id}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7"
+				orient="auto" markerUnits="userSpaceOnUse">
+				<path d="M0 0.5 L8 4 L0 7.5 z" />
 			</marker>
 		</defs>
-		{#each arcs as arc (arc.id)}
-			<path class="arc" marker-end="url(#arrow-{section.id})"
-				d="M {arc.x1} {ARC} C {arc.x1} 3, {arc.x2} 3, {arc.x2} {ARC - 2}" />
+		{#each arcs as arc (arc.stage.id)}
+			{@const d = arcPath(arc.x1, arc.x2)}
+			<g class="residual" role="button" tabindex="0"
+				aria-label="Residual into {arc.stage.title}: show the math"
+				onclick={() => open(arc.stage)}
+				onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open(arc.stage))}>
+				<title>Residual (skip connection): the block's input is added to {arc.stage.title}'s sublayer output. Click for the math.</title>
+				<path class="hit" {d} />
+				<path class="arc" {d} marker-end="url(#arrow-{section.id})" />
+				<text x={(arc.x1 + arc.x2) / 2} y={PEAK} dominant-baseline="central" text-anchor="middle">residual</text>
+			</g>
 		{/each}
 	</svg>
 </section>
@@ -204,13 +229,42 @@
 		overflow: visible;
 		pointer-events: none;
 	}
+	.residual {
+		cursor: pointer;
+		pointer-events: auto;
+		outline: none;
+	}
+	.hit {
+		fill: none;
+		stroke: transparent;
+		stroke-width: 10px;
+		pointer-events: stroke;
+	}
 	.arc {
 		fill: none;
 		stroke: var(--muted);
-		stroke-width: 1px;
+		stroke-width: 1.25px;
 	}
 	marker path {
-		fill: none;
-		stroke: var(--muted);
+		fill: var(--muted);
+	}
+	text {
+		font-size: 10px;
+		fill: var(--muted);
+		/* a halo in the page color cuts the arc behind the label */
+		paint-order: stroke;
+		stroke: var(--bg);
+		stroke-width: 4px;
+		stroke-linejoin: round;
+	}
+	.residual:hover .arc,
+	.residual:focus-visible .arc {
+		stroke: var(--accent);
+		stroke-width: 2px;
+	}
+	.residual:hover text,
+	.residual:focus-visible text {
+		fill: var(--accent);
+		font-weight: 600;
 	}
 </style>
