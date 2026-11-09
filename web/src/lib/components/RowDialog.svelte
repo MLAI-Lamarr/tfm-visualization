@@ -41,7 +41,7 @@
 			rowComputation(app.inspected, {
 				structure: app.manifest!.structure,
 				outputs: app.result!.outputs,
-				head: app.head,
+				head: app.headOf(app.targetSection(app.inspected)),
 				trainSize,
 				features: app.rows,
 				featureNames: app.dataset!.feature_names
@@ -174,7 +174,7 @@
 		<header>
 			<div>
 				<h2 id="row-dialog-title">{computation.title}</h2>
-				<div class="sub">{train ? 'Train' : 'Test'} row {nr(row)}{perHead ? ` · head ${nr(app.head)}` : ''}</div>
+				<div class="sub">{train ? 'Train' : 'Test'} row {nr(row)}{perHead ? ` · head ${nr(app.headOf(app.targetSection(app.inspected!)))}` : ''}</div>
 			</div>
 			<div class="pager">
 				<button aria-label="Previous row" disabled={row === 0} onclick={() => app.step(-1)}>‹</button>

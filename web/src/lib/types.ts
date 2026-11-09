@@ -92,6 +92,7 @@ export interface TensorInfo {
 
 export interface Manifest {
 	model: string;
+	title?: string;
 	inputs: TensorInfo[];
 	outputs: TensorInfo[];
 	default_layer_weights: number[][];
@@ -132,8 +133,14 @@ export interface DatasetEntry {
 	group: DatasetGroup;
 }
 
+export interface ModelEntry {
+	name: string;
+	title: string;
+}
+
 export interface Index {
-	models: string[];
+	/** the first opens unless the URL names another (?model=) */
+	models: ModelEntry[];
 	datasets: DatasetEntry[];
 }
 

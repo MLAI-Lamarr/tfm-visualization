@@ -369,6 +369,7 @@ def build() -> ExportSpec:
         output_names=OUTPUT_NAMES,
         dynamic_axes=dynamic_axes,
         metadata={
+            "title": "Kumo Tabular (small)",
             "size": "small",
             "config": CONFIG,
             "softmax_temperature": SOFTMAX_TEMPERATURE,

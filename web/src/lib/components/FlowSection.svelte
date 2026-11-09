@@ -11,7 +11,7 @@
 	import { PER_HEAD } from '#lib/renderers/index.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import type { Section, Stage } from '#lib/types.ts';
-	import { headCount, layerCount } from '#lib/structure.ts';
+	import { headCount, layerCount, residualInput } from '#lib/structure.ts';
 	import { SECTION_VIEW } from '#lib/view.ts';
 	import LogitLensColumn from './LogitLensColumn.svelte';
 	import QkvColumn from './QkvColumn.svelte';
@@ -60,7 +60,7 @@
 	const arcs = $derived(
 		(collapsed ? [] : section.stages).flatMap((stage) => {
 			const target = columns[stage.id];
-			const from = stage.kind === 'add_norm' ? stage.inputs?.x : undefined;
+			const from = residualInput(stage);
 			if (!target || !from) return [];
 			const source = from === 'input' ? { x: 0, width: 0 } : columns[from];
 			if (!source) return [];
@@ -95,13 +95,14 @@
 				onclick={() => (app.collapsed[section.id] = !collapsed)}
 			>{collapsed ? '▸' : '▾'}</button>
 		{/if}
-		<h2>{section.title}{section.per_layer ? ` ${nr(app.layer)}` : ''}</h2>
+		<h2>{section.title}{section.per_layer ? ` ${nr(app.layerOf(section))}` : ''}</h2>
 		{#if section.per_layer}
 			<div class="pager">
-				<button aria-label="Previous layer" disabled={app.layer === 0} onclick={() => (app.layer -= 1)}>‹</button>
-				<span data-testid="layer">Layer {nr(app.layer)} / {layerCount(section)}</span>
-				<button aria-label="Next layer" disabled={app.layer === layerCount(section) - 1}
-					onclick={() => (app.layer += 1)}>›</button>
+				<button aria-label="Previous layer" disabled={app.layerOf(section) === 0}
+					onclick={() => app.setLayer(section, app.layerOf(section) - 1)}>‹</button>
+				<span data-testid="layer">Layer {nr(app.layerOf(section))} / {layerCount(section)}</span>
+				<button aria-label="Next layer" disabled={app.layerOf(section) === layerCount(section) - 1}
+					onclick={() => app.setLayer(section, app.layerOf(section) + 1)}>›</button>
 			</div>
 		{/if}
 	</div>
@@ -112,10 +113,11 @@
 					{#if part.title && !collapsed}<span class="name">{part.title}</span>{/if}
 					{#if part.perHead}
 						<span class="pager">
-							<button aria-label="Previous head" disabled={app.head === 0} onclick={() => (app.head -= 1)}>‹</button>
-							<span data-testid="head">Head {nr(app.head)} / {headCount(section)}</span>
-							<button aria-label="Next head" disabled={app.head === headCount(section) - 1}
-								onclick={() => (app.head += 1)}>›</button>
+							<button aria-label="Previous head" disabled={app.headOf(section) === 0}
+								onclick={() => app.setHead(section, app.headOf(section) - 1)}>‹</button>
+							<span data-testid="head">Head {nr(app.headOf(section))} / {headCount(section)}</span>
+							<button aria-label="Next head" disabled={app.headOf(section) === headCount(section) - 1}
+								onclick={() => app.setHead(section, app.headOf(section) + 1)}>›</button>
 						</span>
 					{/if}
 				</div>

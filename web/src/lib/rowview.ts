@@ -12,7 +12,7 @@ import type { Section, Stage, Structure, Tensors } from '#lib/types.ts';
 import type { ScaleKind } from '#lib/viz/colors.ts';
 import { robustMax } from '#lib/viz/domain.ts';
 import { nr } from '#lib/numbering.ts';
-import { layerCount, logitLens } from '#lib/structure.ts';
+import { layerCount, lensWords, logitLens } from '#lib/structure.ts';
 
 /** A stage (or a Q / K / V column, by its column id) of a section, or a layer's logit-lens probe */
 export type RowTarget =
@@ -73,6 +73,8 @@ export interface Readout {
 	current: number;
 	/** the readout formula, e.g. "softmax(decoder(output) / 0.8)" */
 	formula: string;
+	/** what the per-layer decoders are called ("probe", "lens") */
+	noun: string;
 }
 
 export interface RowData {
@@ -119,6 +121,11 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 		const t = outputs[fill(stage.output, layer ?? 0)];
 		if (stage.kind === 'feature_mask') return { kind: 'mask', view: batchRow(t) };
 		if (stage.kind === 'class_probs') return { kind: 'classes', view: rowMatrix(t) };
+		if (stage.kind === 'head_scalars') {
+			// one value per head, the same for every row
+			const scalar: MatrixView = { rows: features.length, cols: 1, get: () => at(t, 0, head) };
+			return { kind: 'vector', view: scalar, scale: 'diverging', domain: Math.abs(at(t, 0, head)) || 1, colName: () => 'value' };
+		}
 		const view = PER_HEAD.has(stage.kind) ? headMatrix(t, head) : rowMatrix(t);
 		const attention = stage.kind === 'attention_scores' || stage.kind === 'attention_probs';
 		return {
@@ -205,9 +212,10 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 		const count = lensInfo?.count ?? 0;
 		const { probs, accuracy } = lensInfo?.lens ?? { probs: '', accuracy: '' };
 		const pred = outputs[structure.final.pred];
+		const words = lensWords(structure);
 		const columns: ReadoutColumn[] = [
 			...Array.from({ length: count }, (_, l) => ({
-				name: `Layer ${nr(l)} probe`,
+				name: `Layer ${nr(l)} ${words.noun}`,
 				short: `L${nr(l)}`,
 				reads: `layer ${nr(l)}'s output`,
 				target: { kind: 'probe', layer: l } as RowTarget,
@@ -225,7 +233,7 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 				pred: (row) => at(pred, row, 0)
 			}
 		];
-		return { columns, current: current < 0 ? columns.length - 1 : current, formula: final.formula };
+		return { columns, current: current < 0 ? columns.length - 1 : current, formula: final.formula, noun: words.noun };
 	}
 
 	if (target.kind === 'probe') {
@@ -233,16 +241,17 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 		if (!lensInfo) return null;
 		const section = lensInfo.section;
 		const probs = outputs[fill(lensInfo.lens.probs, target.layer)];
+		const words = lensWords(structure);
 		return {
-			title: `Logit lens · layer ${nr(target.layer)} probe`,
+			title: `Logit lens · layer ${nr(target.layer)} ${words.noun}`,
 			inputs: [stageTerm(section, section.stages.at(-1)!, target.layer)],
 			steps: [],
 			outputs: [
 				{
 					id: `probe/${target.layer}`,
-					title: `Layer ${nr(target.layer)} probe`,
-					formula: `probe_${nr(target.layer)}(output) → class probabilities`,
-					origin: `a decoder trained on layer ${nr(target.layer)}'s output`,
+					title: `Layer ${nr(target.layer)} ${words.noun}`,
+					formula: words.formula(nr(target.layer)),
+					origin: words.what(nr(target.layer)),
 					value: { kind: 'classes', view: rowMatrix(probs) },
 					source: null,
 					perHead: false

@@ -16,9 +16,11 @@
 		$props();
 
 	const stages = $derived([column.query, column.key, column.value]);
-	const ctx = $derived(renderContext(app, false));
-	// from app.head, not ctx: ctx is rebuilt on every hover, the matrices must not be
-	const views = $derived(stages.map((s) => headMatrix(app.result!.outputs[fill(s.output, app.layer)], app.head)));
+	const ctx = $derived(renderContext(app, false, 1, section));
+	// from app's head, not ctx: ctx is rebuilt on every hover, the matrices must not be
+	const views = $derived(
+		stages.map((s) => headMatrix(app.result!.outputs[fill(s.output, app.layerOf(section))], app.headOf(section)))
+	);
 	const domains = $derived(views.map((v) => robustMax(v)));
 	/** Q, K, V interleaved row by row, each scaled by its own domain (display only) */
 	const view = $derived<MatrixView>({
@@ -47,7 +49,7 @@
 	</button>
 	<RowStrips {view} kind="diverging" domain={1} width={stripWidth(view.cols, ctx)} rowSpan={3} {describe} {label}
 		{...stripProps(ctx, column.query)}
-		onpick={(row) => app.inspect(row, { kind: 'stage', section: section.id, stage: column.id, layer: app.layer })} />
+		onpick={(row) => app.inspect(row, { kind: 'stage', section: section.id, stage: column.id, layer: app.layerOf(section) })} />
 </div>
 
 <style>

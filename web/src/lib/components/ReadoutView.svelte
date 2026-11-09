@@ -148,7 +148,7 @@
 		</div>
 	</div>
 
-	<h3>The same row, read by every layer's probe</h3>
+	<h3>The same row, read by every layer's {readout.noun}</h3>
 	<p class="note">
 		{#if train}
 			{TRAIN_ROW_NOTE}: these curves show what the decoders read from it, not predictions.

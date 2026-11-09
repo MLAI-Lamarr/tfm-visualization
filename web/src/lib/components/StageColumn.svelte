@@ -1,15 +1,16 @@
 <script lang="ts">
 	// One stage of the flow: its title (click = enlarge) over its renderer's row-aligned column.
-	import { RENDERERS } from '#lib/renderers/index.ts';
+	import { drawable, RENDERERS } from '#lib/renderers/index.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { fill } from '#lib/tensor.ts';
 	import type { Section, Stage } from '#lib/types.ts';
+	import { residualInput } from '#lib/structure.ts';
 	import { renderContext } from './context.ts';
 
 	let { app, section, stage }: { app: App; section: Section; stage: Stage } = $props();
 
 	const Renderer = $derived(RENDERERS[stage.kind]);
-	const tensor = $derived(app.result!.outputs[fill(stage.output, app.layer)]);
+	const tensor = $derived(app.result!.outputs[fill(stage.output, app.layerOf(section))]);
 </script>
 
 <div class="column stage" data-col={stage.id} data-stage={stage.id}>
@@ -18,12 +19,25 @@
 		title="{stage.title}{stage.formula ? `: ${stage.formula}` : ''} (click to enlarge)"
 		onclick={() => (app.expanded = { section: section.id, stage: stage.id })}
 	>
-		<span class="text">{#if stage.kind === 'add_norm'}<span class="plus" aria-hidden="true">⊕</span>{/if}{stage.title}</span>
+		<span class="text">{#if residualInput(stage)}<span class="plus" aria-hidden="true">⊕</span>{/if}{stage.title}</span>
 	</button>
-	<Renderer {tensor} {stage} ctx={renderContext(app, false, 1, section)} />
+	{#if drawable(stage, tensor.dims)}
+		<Renderer {tensor} {stage} ctx={renderContext(app, false, 1, section, true)} />
+	{:else}
+		<div class="undrawn" title="{stage.title}: tensor {tensor.dims.join(' × ')}, no view for this kind yet">
+			not drawn yet
+		</div>
+	{/if}
 </div>
 
 <style>
+	.undrawn {
+		width: 64px;
+		padding-top: 8px;
+		font-size: 9.5px;
+		color: var(--muted);
+		text-align: right;
+	}
 	.column {
 		display: flex;
 		flex-direction: column;

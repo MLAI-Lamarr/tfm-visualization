@@ -5,25 +5,33 @@
 	// show it once. Every number is a graph output, only indexed here.
 	import { nr } from '#lib/numbering.ts';
 	import type { TensorData, Stage } from '#lib/types.ts';
-	import { at } from '#lib/tensor.ts';
+	import { rowValues } from '#lib/renderers/index.ts';
 	import { formatValue } from '#lib/viz/domain.ts';
 
-	let { steps, tensors, row, rowLabel }: {
+	let { steps, tensors, row, head, rowLabel }: {
 		steps: Stage[];
 		tensors: TensorData[];
 		row: number;
+		/** the head per-head steps show */
+		head: number;
 		rowLabel: string;
 	} = $props();
 
 	const DIMS = 6;
-	const width = $derived(Math.max(...tensors.map((t) => t.dims.at(-1)!)));
+	/** each step's values for the row (steps that are not per row are left out) */
+	const rowed = $derived(
+		steps.flatMap((step, i) => {
+			const values = rowValues(step.kind, tensors[i], row, head);
+			return values ? [{ step, values }] : [];
+		})
+	);
+	const width = $derived(Math.max(...rowed.map((r) => r.values.length)));
 	const shown = $derived(Math.min(DIMS, width));
 	const lines = $derived(
-		steps.map((step, i) => {
-			const t = tensors[i];
-			const dims = t.dims.at(-1)!;
+		rowed.map(({ step, values }) => {
+			const dims = values.length;
 			const n = dims === 1 ? 1 : Math.min(shown, dims);
-			return { step, scalar: dims === 1, dims, values: Array.from({ length: n }, (_, d) => at(t, row, 0, d)) };
+			return { step, scalar: dims === 1, dims, values: values.slice(0, n) };
 		})
 	);
 </script>
@@ -45,7 +53,7 @@
 			<div class="eq">=</div>
 			{#if line.scalar}
 				<div class="num scalar" style:grid-column="span {shown}">{formatValue(line.values[0])}</div>
-				<div class="more">one value per row</div>
+				<div class="more">{line.step.kind === 'head_scalars' ? 'one value per head' : 'one value per row'}</div>
 			{:else}
 				{#each line.values as v}<div class="num">{formatValue(v)}</div>{/each}
 				<div class="more">… {line.dims} values</div>

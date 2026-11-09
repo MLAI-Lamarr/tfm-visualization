@@ -212,6 +212,7 @@ def build() -> ExportSpec:
         output_names=OUTPUT_NAMES,
         dynamic_axes=dynamic_axes,
         metadata={
+            "title": "TabPFN v1",
             "num_layers": NUM_LAYERS,
             "num_heads": config["nhead"],
             "head_dim": config["emsize"] // config["nhead"],
