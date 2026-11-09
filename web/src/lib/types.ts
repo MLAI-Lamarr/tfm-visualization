@@ -73,7 +73,7 @@ export interface Manifest {
 	onnx_sha256: string;
 }
 
-export type DatasetGroup = 'real' | 'synthetic';
+export type DatasetGroup = 'real' | 'synthetic' | 'imported';
 
 export interface Dataset {
 	name: string;

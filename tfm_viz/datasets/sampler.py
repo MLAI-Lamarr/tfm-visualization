@@ -3,7 +3,8 @@ with every class in train and test, and missing cells.
 
 Order of random draws for one sample (a TypeScript port must keep it):
   1. points from the source's stream: synthetic = per point every feature expression in order,
-     then the label expression; sklearn = a lazy Fisher-Yates over all rows (one draw per point).
+     then the label expression; sklearn / csv = a lazy Fisher-Yates over the table's rows
+     (one draw per point: row i swaps with a random one in [i, n)).
      Not balanced: the first `rows` points. Balanced: points are kept while their class is
      below its quota (rows // k, the first rows % k classes one more).
   2. label noise (only if label_noise > 0): per row one draw; if below label_noise, one more
@@ -17,34 +18,15 @@ Order of random draws for one sample (a TypeScript port must keep it):
 """
 import math
 from collections.abc import Iterator
-from functools import cache
 
-import numpy as np
-
+from tfm_viz.datasets.errors import SpecError
 from tfm_viz.datasets.prng import Rng
-from tfm_viz.datasets.spec import Spec, SpecError, check_classes
-from tfm_viz.data import DATASETS
+from tfm_viz.datasets.spec import Spec, check_classes
 
 MAX_ATTEMPTS = 100
 DRAWS_PER_ROW = 1000  # balancing gives up after rows * DRAWS_PER_ROW synthetic points
 
 Point = tuple[list[float], int]
-
-
-@cache
-def sklearn_data(name: str) -> tuple[np.ndarray, np.ndarray, list[str], list[str]]:
-    bunch = DATASETS[name]()
-    labels = np.unique(bunch.target, return_inverse=True)[1]
-    return (bunch.data.astype(np.float64), labels, [str(f) for f in bunch.feature_names],
-            [str(c) for c in bunch.target_names])
-
-
-def feature_names(spec: Spec) -> list[str]:
-    return [n for n, _ in spec.features] if spec.source == "synthetic" else sklearn_data(spec.dataset)[2]
-
-
-def class_names(spec: Spec) -> list[str]:
-    return spec.classes if spec.source == "synthetic" else sklearn_data(spec.dataset)[3]
 
 
 def _synthetic_points(spec: Spec, rng: Rng) -> Iterator[Point]:
@@ -63,8 +45,8 @@ def _synthetic_points(spec: Spec, rng: Rng) -> Iterator[Point]:
         yield list(env.values()), int(label)
 
 
-def _sklearn_points(spec: Spec, rng: Rng) -> Iterator[Point]:
-    x, y, _, _ = sklearn_data(spec.dataset)
+def _table_points(spec: Spec, rng: Rng) -> Iterator[Point]:
+    x, y = spec.table.features, spec.table.labels
     order = list(range(len(x)))
     for i in range(len(order)):
         j = i + rng.below(len(order) - i)
@@ -73,7 +55,7 @@ def _sklearn_points(spec: Spec, rng: Rng) -> Iterator[Point]:
 
 
 def points(spec: Spec, rng: Rng) -> Iterator[Point]:
-    return _synthetic_points(spec, rng) if spec.source == "synthetic" else _sklearn_points(spec, rng)
+    return _synthetic_points(spec, rng) if spec.table is None else _table_points(spec, rng)
 
 
 def _pool(spec: Spec, rng: Rng, names: list[str]) -> list[Point]:
@@ -120,11 +102,9 @@ def split(labels: list[int], train_size: int, rng: Rng) -> tuple[list[int], list
 
 def draw_sample(spec: Spec, seed: int) -> tuple[list[list[float]], list[int]]:
     """One sample: rows (train first, NaN = missing) and class indices."""
-    names = class_names(spec)
+    names = spec.class_names
     k = len(names)
     check_classes(spec, k)
-    if spec.balanced and spec.rows // k < 2:
-        raise SpecError(f"balanced: {spec.rows} rows give fewer than 2 per class for {k} classes")
     rng = Rng(seed)
     for _ in range(MAX_ATTEMPTS):
         pool = _pool(spec, rng, names)

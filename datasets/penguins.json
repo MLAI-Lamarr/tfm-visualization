@@ -1,0 +1,8 @@
+{
+  "source": "csv",
+  "file": "penguins.csv",
+  "title": "Palmer penguins",
+  "description": "Penguins of three species near Palmer Station, Antarctica: bill, flipper and body mass measurements; two penguins have no measurements (missing values). Horst, Hill & Gorman (2020), palmerpenguins, CC0.",
+  "target": "species",
+  "exclude": ["island", "sex", "year"]
+}

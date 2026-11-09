@@ -1,7 +1,7 @@
 """Dataset spec files: datasets/<name>.json (committed) and datasets/local/<name>.json (gitignored).
 
     {
-      "source": "synthetic",               or "sklearn" (then "name": "iris" instead of the next three)
+      "source": "synthetic",               or "sklearn" / "csv", see below
       "title": "XOR", "description": "...",
       "features": [{"name": "x1", "value": "uniform(-1, 1)"}, ...],   expressions; may use earlier features
       "label": "(x1 > 0) xor (x2 > 0)",    its value is the class index (true = 1, false = 0)
@@ -10,29 +10,41 @@
       "label_noise": 0, "balanced": false, "missing": 0                optional
     }
 
+"sklearn": "name": "iris" instead of features / label / classes.
+"csv": "file": "penguins.csv" (next to the spec), optional "target" (default: the last column) and
+"exclude" (column names), title (default: the file name). Its rows / train_size default to
+min(60, usable rows) and rows - max(10, classes). A CSV without a spec of the same name is a
+dataset with these defaults. The CSV rules are in tfm_viz.datasets.csvfile.
+
 label_noise: the fraction of rows whose label is replaced by a random other class (after balancing);
 balanced: every class gets rows / k rows (rejection sampling); missing: the fraction of feature cells
 set to NaN. The expression language is in tfm_viz.datasets.expr.
 """
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
+from tfm_viz.datasets.csvfile import MAX_CLASSES, CsvError, Table, read_table
+from tfm_viz.datasets.errors import SpecError
 from tfm_viz.datasets.expr import Expression, ExprError, valid_name
 
-SOURCES = ("synthetic", "sklearn")
+SOURCES = ("synthetic", "sklearn", "csv")
 SKLEARN_DATASETS = ("iris", "wine", "breast_cancer")
 COMMON_KEYS = {"source", "title", "description", "rows", "train_size", "samples", "seed",
                "label_noise", "balanced", "missing"}
-SOURCE_KEYS = {"synthetic": {"features", "label", "classes"}, "sklearn": {"name"}}
+SOURCE_KEYS = {"synthetic": {"features", "label", "classes"}, "sklearn": {"name"},
+               "csv": {"file", "target", "exclude"}}
 DEFAULTS = {"rows": 60, "train_size": 50, "samples": 20, "seed": 0,
             "label_noise": 0.0, "balanced": False, "missing": 0.0}
-MAX_CLASSES = 10  # TabPFN v1's limit; the app checks the model's own limits again
+CSV_ROWS = 60
+CSV_MIN_TEST = 10
 
-
-class SpecError(ValueError):
-    pass
+__all__ = ["Spec", "SpecError", "CsvError", "parse_spec", "load_spec", "check_classes", "MAX_CLASSES"]
 
 
 @dataclass
@@ -53,8 +65,8 @@ class Spec:
     features: list[tuple[str, Expression]] = field(default_factory=list)
     label: Expression | None = None
     classes: list[str] = field(default_factory=list)
-    # sklearn
-    dataset: str = ""
+    # sklearn and csv: the rows to sample from
+    table: Table | None = None
 
     @property
     def group(self) -> str:
@@ -64,9 +76,27 @@ class Spec:
     def formula(self) -> str | None:
         return f"y = {self.label.source}" if self.label else None
 
+    @property
+    def feature_names(self) -> list[str]:
+        return self.table.feature_names if self.table else [n for n, _ in self.features]
 
-def _get(raw: dict, key: str, kind: type | tuple[type, ...], what: str):
-    value = raw.get(key, DEFAULTS.get(key))
+    @property
+    def class_names(self) -> list[str]:
+        return self.table.class_names if self.table else self.classes
+
+
+@cache
+def sklearn_table(name: str) -> Table:
+    from tfm_viz.data import DATASETS
+    bunch = DATASETS[name]()
+    labels = np.unique(bunch.target, return_inverse=True)[1]
+    return Table(features=bunch.data.astype(np.float64), labels=labels,
+                 feature_names=[str(f) for f in bunch.feature_names],
+                 class_names=[str(c) for c in bunch.target_names], dropped=0)
+
+
+def _get(raw: dict, key: str, kind: type | tuple[type, ...], what: str, default: Any = None):
+    value = raw.get(key, DEFAULTS.get(key, default))
     if value is None:
         raise SpecError(f"missing '{key}'")
     if not isinstance(value, kind) or (isinstance(value, bool) and kind is not bool):
@@ -81,8 +111,31 @@ def _fraction(raw: dict, key: str) -> float:
     return value
 
 
-def parse_spec(name: str, raw: Any) -> Spec:
-    """Validate a spec's JSON content; raises SpecError naming the problem."""
+def _csv_table(raw: dict, read: Callable[[str], str] | None) -> Table:
+    file = _get(raw, "file", str, "a file name")
+    if "/" in file or "\\" in file or file.startswith(".") or not file.lower().endswith(".csv"):
+        raise SpecError(f"'file' must be a .csv file next to the spec, got {file!r}")
+    target = raw.get("target")
+    if target is not None and not isinstance(target, str):
+        raise SpecError("'target' must be a column name")
+    exclude = raw.get("exclude", [])
+    if not isinstance(exclude, list) or not all(isinstance(c, str) for c in exclude):
+        raise SpecError("'exclude' must be a list of column names")
+    if read is None:
+        raise SpecError("a csv spec needs its file")
+    try:
+        text = read(file)
+    except OSError as e:
+        raise SpecError(f"can't read {file}: {e.strerror or e}") from None
+    try:
+        return read_table(text, target, exclude)
+    except CsvError as e:
+        raise CsvError(e.code, f"{file}: {e}", **e.params) from None
+
+
+def parse_spec(name: str, raw: Any, read: Callable[[str], str] | None = None) -> Spec:
+    """Validate a spec's JSON content; raises SpecError naming the problem. `read(file)` returns
+    the text of a file next to the spec (csv sources)."""
     if not isinstance(raw, dict):
         raise SpecError("a spec is a JSON object")
     source = raw.get("source")
@@ -92,18 +145,38 @@ def parse_spec(name: str, raw: Any) -> Spec:
     if unknown:
         raise SpecError(f"unknown keys for source '{source}': {', '.join(sorted(unknown))}")
 
-    rows = _get(raw, "rows", int, "an integer")
-    train_size = _get(raw, "train_size", int, "an integer")
+    table = None
+    if source == "csv":
+        table = _csv_table(raw, read)
+    elif source == "sklearn":
+        dataset = _get(raw, "name", str, "a string")
+        if dataset not in SKLEARN_DATASETS:
+            raise SpecError(f"unknown sklearn dataset {dataset!r} (known: {', '.join(SKLEARN_DATASETS)})")
+        table = sklearn_table(dataset)
+
+    if source == "csv":
+        k, n = len(table.class_names), len(table.labels)
+        rows = _get(raw, "rows", int, "an integer", min(CSV_ROWS, n)) if "rows" in raw else min(CSV_ROWS, n)
+        default_train = rows - max(CSV_MIN_TEST, k)
+        if "train_size" not in raw and default_train < k:
+            raise CsvError("too_few_rows", f"{n} usable rows are too few for {k} classes: need at least "
+                           f"{k + max(CSV_MIN_TEST, k)} (or set rows and train_size)", rows=n)
+        train_size = _get(raw, "train_size", int, "an integer") if "train_size" in raw else default_train
+        title = _get(raw, "title", str, "a string", raw.get("file", name).rsplit(".", 1)[0])
+    else:
+        rows = _get(raw, "rows", int, "an integer")
+        train_size = _get(raw, "train_size", int, "an integer")
+        title = _get(raw, "title", str, "a string")
     samples = _get(raw, "samples", int, "an integer")
     seed = _get(raw, "seed", int, "an integer")
     if samples < 1:
         raise SpecError(f"'samples' must be >= 1, got {samples}")
     if not 0 <= seed < 2**32:
         raise SpecError(f"'seed' must be in [0, 2^32), got {seed}")
-    spec = Spec(name=name, source=source, title=_get(raw, "title", str, "a string"),
-                description=raw.get("description", ""), rows=rows, train_size=train_size, samples=samples,
-                seed=seed, label_noise=_fraction(raw, "label_noise"), balanced=_get(raw, "balanced", bool, "true or false"),
-                missing=_fraction(raw, "missing"), raw=raw)
+    spec = Spec(name=name, source=source, title=title, description=raw.get("description", ""), rows=rows,
+                train_size=train_size, samples=samples, seed=seed, label_noise=_fraction(raw, "label_noise"),
+                balanced=_get(raw, "balanced", bool, "true or false"), missing=_fraction(raw, "missing"),
+                raw=raw, table=table)
     if not isinstance(spec.description, str):
         raise SpecError("'description' must be a string")
 
@@ -135,11 +208,11 @@ def parse_spec(name: str, raw: Any) -> Spec:
         if not all(isinstance(c, str) and c for c in classes) or len(set(classes)) != len(classes):
             raise SpecError("'classes' must be distinct non-empty strings")
         spec.classes = classes
-        check_classes(spec, len(classes))
-    else:
-        spec.dataset = _get(raw, "name", str, "a string")
-        if spec.dataset not in SKLEARN_DATASETS:
-            raise SpecError(f"unknown sklearn dataset {spec.dataset!r} (known: {', '.join(SKLEARN_DATASETS)})")
+    check_classes(spec, len(spec.class_names))
+    if table is not None and spec.rows > len(table.labels):
+        raise SpecError(f"the source has only {len(table.labels)} rows, the spec asks for {spec.rows}")
+    if spec.balanced and spec.rows // len(spec.class_names) < 2:
+        raise SpecError(f"balanced: {spec.rows} rows give fewer than 2 per class for {len(spec.class_names)} classes")
     return spec
 
 
@@ -154,11 +227,17 @@ def check_classes(spec: Spec, k: int) -> None:
 
 
 def load_spec(path: Path) -> Spec:
+    """A spec file, or a CSV file on its own (a csv spec with the defaults)."""
+    if path.suffix.lower() == ".csv":
+        raw: Any = {"source": "csv", "file": path.name}
+    else:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as e:
+            raise SpecError(f"{path.name}: invalid JSON: {e}") from None
     try:
-        raw = json.loads(path.read_text())
-    except json.JSONDecodeError as e:
-        raise SpecError(f"{path.name}: invalid JSON: {e}") from None
-    try:
-        return parse_spec(path.stem, raw)
+        return parse_spec(path.stem, raw, lambda file: (path.parent / file).read_text(encoding="utf-8"))
+    except CsvError as e:
+        raise CsvError(e.code, f"{path.name}: {e}", **e.params) from None
     except SpecError as e:
         raise SpecError(f"{path.name}: {e}") from None

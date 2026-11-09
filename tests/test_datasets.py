@@ -98,7 +98,7 @@ def test_random_argument_errors():
 
 
 @pytest.mark.parametrize("overrides, message", [
-    ({"source": "csv"}, "'source' must be one of"),
+    ({"source": "excel"}, "'source' must be one of"),
     ({"colour": 1}, "unknown keys"),
     ({"features": [{"name": "sin", "value": "1"}]}, "not a valid name"),
     ({"features": [{"name": "a", "value": "b"}, {"name": "b", "value": "1"}]}, "unknown name 'b'"),

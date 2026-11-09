@@ -1,0 +1,27 @@
+{
+  "about": "The CSV rules both readers must agree on: tfm_viz/datasets/csvfile.py (tests/test_csv.py) and web/src/lib/datasets/csv.ts (csv.test.ts). Written by hand. Per case: the file's text (escapes make a BOM and CR visible), optional target / exclude, then either the table (features null = missing) or an error with its code and the params given here.",
+  "cases": [
+    {"name": "comma separator, text target, signed and exponent numbers", "text": "a,b,label\n1,2,yes\n3,4,no\n5,6,yes\n-1.5,+2e3,no\n", "expect": {"feature_names": ["a", "b"], "class_names": ["no", "yes"], "features": [[1, 2], [3, 4], [5, 6], [-1.5, 2000]], "labels": [1, 0, 1, 0], "dropped": 0}},
+    {"name": "semicolon separator, BOM, CRLF, blank line, trimmed header", "text": "\ufeffx ; y ; class\r\n1;2;b\r\n3;4;a\r\n\r\n5;6;b\r\n", "expect": {"feature_names": ["x", "y"], "class_names": ["a", "b"], "features": [[1, 2], [3, 4], [5, 6]], "labels": [1, 0, 1], "dropped": 0}},
+    {"name": "tab separator, numeric 0/1 target", "text": "x\ty\tz\tclass\n1\t2\t3\t0\n4\t5\t6\t1\n", "expect": {"feature_names": ["x", "y", "z"], "class_names": ["0", "1"], "features": [[1, 2, 3], [4, 5, 6]], "labels": [0, 1], "dropped": 0}},
+    {"name": "missing values in features; rows with a missing target are dropped", "text": "f1,f2,target\nNA,1,a\n2, ,b\n?,N/A,a\n3,4,\n4,null,NA\n5,-,b\n", "expect": {"feature_names": ["f1", "f2"], "class_names": ["a", "b"], "features": [[null, 1], [2, null], [null, null], [5, null]], "labels": [0, 1, 0, 1], "dropped": 2}},
+    {"name": "numeric target: classes by value, named by their first spelling", "text": "x,y\n1,10\n2,2\n3,10.0\n4,2\n5,-1\n", "expect": {"feature_names": ["x"], "class_names": ["-1", "2", "10"], "features": [[1], [2], [3], [4], [5]], "labels": [2, 1, 2, 1, 0], "dropped": 0}},
+    {"name": "text target: classes in code point order", "text": "x,y\n1,b\n2,B\n3,a\n4,\u00e4\n5,A\n", "expect": {"feature_names": ["x"], "class_names": ["A", "B", "a", "b", "\u00e4"], "features": [[1], [2], [3], [4], [5]], "labels": [3, 1, 2, 4, 0], "dropped": 0}},
+    {"name": "quoted fields: separator, escaped quotes and a newline inside quotes", "text": "x,\"y, z\",class\n1,2,\"say \"\"hi\"\"\"\n\"3\",\"4\",\"two\nlines\"\n5,6,\"say \"\"hi\"\"\"\n", "expect": {"feature_names": ["x", "y, z"], "class_names": ["say \"hi\"", "two\nlines"], "features": [[1, 2], [3, 4], [5, 6]], "labels": [0, 1, 0], "dropped": 0}},
+    {"name": "text target, the text feature excluded", "text": "species,island,bill\nAdelie,Torgersen,39.1\nGentoo,Biscoe,47.5\n", "target": "species", "exclude": ["island"], "expect": {"feature_names": ["bill"], "class_names": ["Adelie", "Gentoo"], "features": [[39.1], [47.5]], "labels": [0, 1], "dropped": 0}},
+    {"name": "default target (last column): text in a feature", "text": "species,island,bill\nAdelie,Torgersen,39.1\nGentoo,Biscoe,47.5\n", "expect": {"error": {"code": "text_in_feature", "column": "species", "row": 1}}},
+    {"name": "target species, island is text", "text": "species,island,bill\nAdelie,Torgersen,39.1\nGentoo,Biscoe,47.5\n", "target": "species", "expect": {"error": {"code": "text_in_feature", "column": "island", "row": 1}}},
+    {"name": "unknown target column", "text": "species,island,bill\nAdelie,Torgersen,39.1\nGentoo,Biscoe,47.5\n", "target": "nope", "expect": {"error": {"code": "unknown_column", "column": "nope"}}},
+    {"name": "the target excluded", "text": "species,island,bill\nAdelie,Torgersen,39.1\nGentoo,Biscoe,47.5\n", "target": "species", "exclude": ["species"], "expect": {"error": {"code": "target_excluded", "column": "species"}}},
+    {"name": "every feature excluded", "text": "species,island,bill\nAdelie,Torgersen,39.1\nGentoo,Biscoe,47.5\n", "target": "species", "exclude": ["island", "bill"], "expect": {"error": {"code": "no_features"}}},
+    {"name": "comma decimals are text", "text": "x;y;class\n1,5;2;a\n2,5;3;b\n", "expect": {"error": {"code": "text_in_feature", "column": "x", "row": 1}}},
+    {"name": "a row with too few fields", "text": "a,b,c\n1,2,x\n3,4\n", "expect": {"error": {"code": "ragged", "row": 2, "expected": 3, "got": 2}}},
+    {"name": "a quote that never closes", "text": "a,b,c\n1,2,x\n3,\"4,y\n", "expect": {"error": {"code": "unclosed_quote", "row": 2}}},
+    {"name": "a repeated column name", "text": "a,a,c\n1,2,x\n", "expect": {"error": {"code": "duplicate_column", "column": "a"}}},
+    {"name": "a column without a name", "text": "a,,c\n1,2,x\n", "expect": {"error": {"code": "empty_column_name", "column": 2}}},
+    {"name": "a header but no rows", "text": "a,b,c\n", "expect": {"error": {"code": "no_rows"}}},
+    {"name": "only blank lines", "text": "\n\n", "expect": {"error": {"code": "empty"}}},
+    {"name": "11 classes (regression-like target)", "text": "x,y\n0,c0\n1,c1\n2,c2\n3,c3\n4,c4\n5,c5\n6,c6\n7,c7\n8,c8\n9,c9\n10,c10\n", "expect": {"error": {"code": "too_many_classes", "count": 11}}},
+    {"name": "one class left after dropping a missing target", "text": "x,y\n1,a\n2,a\n3,\n", "expect": {"error": {"code": "too_few_classes", "count": 1}}}
+  ]
+}

@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { copyFileSync, mkdirSync } from 'node:fs';
@@ -46,5 +47,7 @@ export default defineConfig({
 			adapter: adapter()
 		})
 	],
-	worker: { format: 'es' }
+	worker: { format: 'es' },
+	// vitest: unit tests of plain TypeScript modules (src/**/*.test.ts); Playwright runs tests/*.e2e.ts
+	test: { include: ['src/**/*.test.ts'], environment: 'node' }
 });

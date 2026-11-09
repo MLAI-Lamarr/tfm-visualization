@@ -1,9 +1,12 @@
 /**
  * App state: the input (a dataset preset's pre-drawn sample and the train/test split), the
  * model session and the latest outputs. Input mutators bump `version`; in live mode a change
- * reruns the model after a short debounce.
+ * reruns the model after a short debounce. Imported CSV datasets live in IndexedDB
+ * (#lib/datasets/store.ts) and are listed after the published ones.
  */
 import { loadDataset, loadIndex, loadManifest, modelUrl } from '#lib/data.ts';
+import { importedDataset, importedId, importedName } from '#lib/datasets/spec.ts';
+import { deleteImport, getImport, listImports, putImport, type StoredImport } from '#lib/datasets/store.ts';
 import { Engine } from '#lib/engine/engine.ts';
 import { buildFeeds } from '#lib/feeds.ts';
 import type { RowTarget } from '#lib/rowview.ts';
@@ -29,10 +32,21 @@ export type RowLine =
 	| { kind: 'border' }
 	| { kind: 'gap'; side: 'train' | 'test'; count: number; expanded: boolean };
 
+/** What the import dialog opens with: a dropped file, or a stored import to edit */
+export type ImportRequest = { file?: File; edit?: StoredImport };
+
+const importEntry = (record: StoredImport): DatasetEntry => ({
+	name: importedName(record.id),
+	title: record.spec.title,
+	group: 'imported'
+});
+
 export class App {
 	manifest = $state.raw<Manifest | null>(null);
 	dataset = $state.raw<Dataset | null>(null);
 	datasets = $state.raw<DatasetEntry[]>([]);
+	/** the import dialog; null = closed */
+	importing = $state.raw<ImportRequest | null>(null);
 
 	sample = $state(0);
 	trainSize = $state(0);
@@ -159,7 +173,7 @@ export class App {
 			const [manifest, dataset] = await Promise.all([loadManifest(index.models[0]), loadDataset(index.datasets[0].name)]);
 			this.manifest = manifest;
 			this.collapsed = Object.fromEntries(manifest.structure.sections.map((s) => [s.id, SECTION_VIEW[s.role].collapsed]));
-			this.datasets = index.datasets;
+			this.datasets = [...index.datasets, ...(await this.storedImports()).map(importEntry)];
 			this.setDataset(dataset);
 			this.engine = new Engine();
 			await this.engine.load(modelUrl(manifest.model), manifest, (loaded, total) => {
@@ -182,10 +196,51 @@ export class App {
 	async selectDataset(name: string) {
 		if (name === this.dataset?.name) return;
 		try {
-			this.setDataset(await loadDataset(name));
+			const id = importedId(name);
+			if (id === null) {
+				this.setDataset(await loadDataset(name));
+				return;
+			}
+			const record = await getImport(id);
+			if (!record) throw new Error(`the imported dataset ${name} is gone`);
+			this.setDataset(importedDataset(record.id, record.spec, record.text));
 		} catch (err) {
 			this.fail(err);
 		}
+	}
+
+	/** The stored imports; none if this browser's storage is unavailable */
+	private async storedImports(): Promise<StoredImport[]> {
+		try {
+			return await listImports();
+		} catch (err) {
+			console.warn('imported datasets unavailable:', err);
+			return [];
+		}
+	}
+
+	/** The stored import of the dataset shown, if it is one */
+	async currentImport(): Promise<StoredImport | undefined> {
+		const id = this.dataset && importedId(this.dataset.name);
+		return id === null || id === undefined ? undefined : getImport(id);
+	}
+
+	/** Store an import (new or edited) and show it */
+	async saveImport(record: StoredImport) {
+		await putImport(record);
+		const entry = importEntry(record);
+		const at = this.datasets.findIndex((d) => d.name === entry.name);
+		this.datasets = at < 0 ? [...this.datasets, entry] : this.datasets.with(at, entry);
+		this.setDataset(importedDataset(record.id, record.spec, record.text));
+		this.importing = null;
+	}
+
+	/** Delete an import; if it is shown, switch to the first dataset */
+	async removeImport(id: string) {
+		await deleteImport(id);
+		const name = importedName(id);
+		this.datasets = this.datasets.filter((d) => d.name !== name);
+		if (this.dataset?.name === name) await this.selectDataset(this.datasets[0].name);
 	}
 
 	/** Step to the dataset's next pre-drawn sample */

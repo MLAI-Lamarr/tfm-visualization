@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Flow from '#lib/components/Flow.svelte';
+	import ImportDialog from '#lib/components/ImportDialog.svelte';
 	import LayerNavigator from '#lib/components/LayerNavigator.svelte';
 	import RunBar from '#lib/components/RunBar.svelte';
 	import SampleControls from '#lib/components/SampleControls.svelte';
@@ -9,11 +10,25 @@
 
 	const app = new App();
 	app.init();
+
+	// a CSV file dropped anywhere on the page opens the import dialog with it
+	const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+	function dragover(e: DragEvent) {
+		if (hasFiles(e) && !app.importing) e.preventDefault();
+	}
+	function drop(e: DragEvent) {
+		const file = e.dataTransfer?.files[0];
+		if (!file || app.importing) return;
+		e.preventDefault();
+		app.importing = { file };
+	}
 </script>
+
+<svelte:window ondragover={dragover} ondrop={drop} />
 
 <header>
 	<h1>TFM Explainer</h1>
-	{#if app.manifest}<span class="model">{app.manifest.model} · {app.dataset?.name}</span>{/if}
+	{#if app.manifest}<span class="model">{app.manifest.model} · {app.dataset?.title}</span>{/if}
 </header>
 
 <main style={layoutStyle}>
@@ -26,6 +41,7 @@
 		{#if app.result}<div class="summary"><LayerNavigator {app} /></div>{/if}
 	{/if}
 </main>
+<ImportDialog {app} />
 <Tooltip />
 
 <style>
