@@ -8,7 +8,8 @@
 	import { afterAttention, flowColumns } from '#lib/flow.ts';
 	import { headCount } from '#lib/structure.ts';
 	import { heatmapSize } from '#lib/renderers/props.ts';
-	import { drawable, PER_HEAD, RENDERERS } from '#lib/renderers/index.ts';
+	import { PER_HEAD, RENDERERS } from '#lib/renderers/index.ts';
+	import { ROW_ATTENTION } from '#lib/renderers/views.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { lineHeight } from '#lib/layout.ts';
 	import { fill } from '#lib/tensor.ts';
@@ -114,9 +115,16 @@
 			</div>
 		{:else if stage?.breakdown}
 			{@const row = app.focus}
+			{#if ROW_ATTENTION.has(stage.kind)}
+				{@const Renderer = RENDERERS[stage.kind]}
+				<div class="body attention-view">
+					<Renderer tensor={app.result.outputs[fill(stage.output, layer)]} {stage} ctx={renderContext(app, true, 1, section)} />
+				</div>
+				<h3 class="steps-title">How it is computed</h3>
+			{/if}
 			<BreakdownMath steps={stage.breakdown}
 				tensors={stage.breakdown.map((sub) => app.result!.outputs[fill(sub.output, layer)])}
-				{row} {head} rowLabel="{row < app.result.trainSize ? 'train' : 'test'} row {nr(row)}" />
+				{row} selection={app.selection(section)} rowLabel="{row < app.result.trainSize ? 'train' : 'test'} row {nr(row)}" />
 			<p class="hint">
 				Each step for the rows listed in the flow (expand rows in the table to see more). Hover a value; click a
 				row to pin it and show its computation above.
@@ -138,12 +146,8 @@
 							<div class="step-title">{sub.title}</div>
 							<div class="formula">{sub.formula}</div>
 						</div>
-						{#if drawable(sub, app.result.outputs[fill(sub.output, layer)].dims)}
-							<SubRenderer tensor={app.result.outputs[fill(sub.output, layer)]} stage={sub}
-								ctx={renderContext(app, false, BREAKDOWN_SCALE, section)} />
-						{:else}
-							<p class="note">not drawn yet</p>
-						{/if}
+						<SubRenderer tensor={app.result.outputs[fill(sub.output, layer)]} stage={sub}
+							ctx={renderContext(app, false, BREAKDOWN_SCALE, section)} />
 					</div>
 				{/each}
 			</div>
@@ -155,11 +159,7 @@
 				between train rows (above / left) and test rows.
 			</p>
 			<div class="body">
-				{#if drawable(stage, tensor.dims)}
-					<Renderer {tensor} {stage} ctx={renderContext(app, true, 1, section)} />
-				{:else}
-					<p class="note">This view is not drawn yet: tensor {tensor.dims.join(' × ')}.</p>
-				{/if}
+				<Renderer {tensor} {stage} ctx={renderContext(app, true, 1, section)} />
 			</div>
 		{/if}
 	{/if}
@@ -294,5 +294,12 @@
 		color: var(--muted);
 		margin-top: 40px;
 		align-self: center;
+	}
+	.attention-view {
+		margin-bottom: 16px;
+	}
+	.steps-title {
+		font-size: 13px;
+		margin: 8px 0;
 	}
 </style>

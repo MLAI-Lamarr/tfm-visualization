@@ -6,13 +6,13 @@
  * flow columns' (display only).
  */
 import { flowColumns } from '#lib/flow.ts';
-import { PER_HEAD } from '#lib/renderers/index.ts';
-import { at, batchRow, fill, headMatrix, rowMatrix, type MatrixView } from '#lib/tensor.ts';
+import { PER_HEAD, ROW_ATTENTION, rowView, type Selection } from '#lib/renderers/views.ts';
+import { at, batchRow, fill, rowMatrix, type MatrixView } from '#lib/tensor.ts';
 import type { Section, Stage, Structure, Tensors } from '#lib/types.ts';
 import type { ScaleKind } from '#lib/viz/colors.ts';
 import { robustMax } from '#lib/viz/domain.ts';
 import { nr } from '#lib/numbering.ts';
-import { layerCount, lensWords, logitLens } from '#lib/structure.ts';
+import { layerCount, lensWords, logitLens, shapeKind } from '#lib/structure.ts';
 
 /** A stage (or a Q / K / V column, by its column id) of a section, or a layer's logit-lens probe */
 export type RowTarget =
@@ -27,7 +27,9 @@ export type TermValue =
 	/** kept / dropped per feature, the same for every row */
 	| { kind: 'mask'; view: MatrixView }
 	/** the row's class label */
-	| { kind: 'label' };
+	| { kind: 'label' }
+	/** no value per row (e.g. inducing points; a cell's token the last row block leaves out) */
+	| { kind: 'none'; note: string };
 
 export interface Term {
 	id: string;
@@ -80,7 +82,8 @@ export interface Readout {
 export interface RowData {
 	structure: Structure;
 	outputs: Tensors;
-	head: number;
+	/** the head, cell and token shown */
+	selection: Selection;
 	trainSize: number;
 	features: number[][];
 	featureNames: string[];
@@ -106,7 +109,8 @@ export function rowComputation(target: RowTarget, data: RowData): RowComputation
 }
 
 function compute(target: RowTarget, data: RowData): RowComputation | null {
-	const { structure, outputs, head, trainSize, features, featureNames } = data;
+	const { structure, outputs, selection, trainSize, features, featureNames } = data;
+	const head = selection.head;
 	const sections = structure.sections;
 	const sectionName = (section: Section, layer: number | null) =>
 		`${section.title}${section.per_layer && layer !== null ? ` ${nr(layer)}` : ''}`;
@@ -117,24 +121,34 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 		return (c: number) => `dim ${nr(c)}`;
 	}
 
-	function value(stage: Stage, layer: number | null): TermValue {
+	function value(section: Section, stage: Stage, layer: number | null): TermValue {
 		const t = outputs[fill(stage.output, layer ?? 0)];
-		if (stage.kind === 'feature_mask') return { kind: 'mask', view: batchRow(t) };
-		if (stage.kind === 'class_probs') return { kind: 'classes', view: rowMatrix(t) };
-		if (stage.kind === 'head_scalars') {
+		const kind = shapeKind(structure, section, stage);
+		if (kind === 'feature_mask') return { kind: 'mask', view: batchRow(t) };
+		if (kind === 'class_probs') return { kind: 'classes', view: rowMatrix(t) };
+		if (kind === 'head_scalars') {
 			// one value per head, the same for every row
 			const scalar: MatrixView = { rows: features.length, cols: 1, get: () => at(t, 0, head) };
 			return { kind: 'vector', view: scalar, scale: 'diverging', domain: Math.abs(at(t, 0, head)) || 1, colName: () => 'value' };
 		}
-		const view = PER_HEAD.has(stage.kind) ? headMatrix(t, head) : rowMatrix(t);
-		const attention = stage.kind === 'attention_scores' || stage.kind === 'attention_probs';
+		const view = rowView(kind, t, selection);
+		if (!view) {
+			const points = kind === 'point_vectors' || kind === 'point_head_vectors';
+			return { kind: 'none', note: points ? 'inducing points, not rows: see the enlarged stage' : 'only the readout tokens here' };
+		}
+		const attention = ['attention_scores', 'attention_probs', 'token_attention', 'row_point_attention', 'point_row_attention'];
 		return {
 			kind: 'vector',
 			view,
-			scale: stage.kind === 'attention_probs' ? 'sequential' : 'diverging',
-			domain: robustMax(view, attention ? trainSize : view.cols),
-			colName: colNames(view.cols, stage.kind)
+			scale: ROW_ATTENTION.has(kind) || kind === 'attention_probs' ? 'sequential' : 'diverging',
+			domain: robustMax(view, kind === 'attention_scores' || kind === 'attention_probs' ? trainSize : view.cols),
+			colName: attention.includes(kind) && !kind.startsWith('attention') ? keyNames(kind) : colNames(view.cols, kind)
 		};
+	}
+
+	/** names of the keys of the attention kinds that are not over rows */
+	function keyNames(kind: Stage['kind']) {
+		return kind === 'token_attention' ? (c: number) => `token ${nr(c)}` : (c: number) => `inducing point ${nr(c)}`;
 	}
 
 	/** the dialog target of a stage: its Q / K / V column if it has one */
@@ -151,7 +165,7 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 			title: stage.title,
 			formula,
 			origin: `${sectionName(section, layer)} · ${stage.title}`,
-			value: value(stage, layer),
+			value: value(section, stage, layer),
 			source: targetOf(section, stage, layer),
 			perHead: PER_HEAD.has(stage.kind)
 		};

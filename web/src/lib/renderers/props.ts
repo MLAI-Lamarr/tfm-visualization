@@ -1,5 +1,5 @@
 import type { RowLine } from '#lib/state/app.svelte.ts';
-import type { Stage, TensorData } from '#lib/types.ts';
+import type { Kind, Stage, TensorData } from '#lib/types.ts';
 import { nr } from '#lib/numbering.ts';
 
 /** Where and how a stage is shown; the same for every renderer. */
@@ -8,6 +8,15 @@ export interface RenderContext {
 	classNames: string[];
 	featureNames: string[];
 	head: number;
+	/** the cell (feature group) cell kinds show */
+	cell: number;
+	/** the token token kinds show: readout tokens first, then one per cell */
+	token: number;
+	/** the shape kind of a stage's output (a residual add has its x's) */
+	kindOf: (stage: Stage) => Kind;
+	/** "Cell 2 · sepal width, …"; "Readout 1" or a cell's name */
+	cellName: (cell: number) => string;
+	tokenName: (token: number) => string;
 	/** the pinned row (or the first test row) */
 	focus: number;
 	/** the row under the pointer */

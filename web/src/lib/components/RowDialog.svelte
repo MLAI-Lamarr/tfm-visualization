@@ -41,7 +41,7 @@
 			rowComputation(app.inspected, {
 				structure: app.manifest!.structure,
 				outputs: app.result!.outputs,
-				head: app.headOf(app.targetSection(app.inspected)),
+				selection: app.selection(app.targetSection(app.inspected)),
 				trainSize,
 				features: app.rows,
 				featureNames: app.dataset!.feature_names
@@ -118,6 +118,9 @@
 			{#if train}<span class="count">{TRAIN_ROW_NOTE}</span>{/if}
 			<ClassLegend names={classNames} />
 		</div>
+	{:else if value.kind === 'none'}
+		<div class="cells none" style:height="{height}px" style:width="{COLUMN_W}px">{value.note}</div>
+		<div class="foot"></div>
 	{:else if value.kind === 'mask'}
 		<div class="cells" style:height="{height}px">
 			<div class="mask" style:width="{COLUMN_W}px" style:height="{Math.min(height, value.view.cols * COLUMN_W)}px">

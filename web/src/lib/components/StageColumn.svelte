@@ -1,6 +1,6 @@
 <script lang="ts">
 	// One stage of the flow: its title (click = enlarge) over its renderer's row-aligned column.
-	import { drawable, RENDERERS } from '#lib/renderers/index.ts';
+	import { RENDERERS } from '#lib/renderers/index.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { fill } from '#lib/tensor.ts';
 	import type { Section, Stage } from '#lib/types.ts';
@@ -21,23 +21,11 @@
 	>
 		<span class="text">{#if residualInput(stage)}<span class="plus" aria-hidden="true">⊕</span>{/if}{stage.title}</span>
 	</button>
-	{#if drawable(stage, tensor.dims)}
-		<Renderer {tensor} {stage} ctx={renderContext(app, false, 1, section, true)} />
-	{:else}
-		<div class="undrawn" title="{stage.title}: tensor {tensor.dims.join(' × ')}, no view for this kind yet">
-			not drawn yet
-		</div>
-	{/if}
+	<Renderer {tensor} {stage} ctx={renderContext(app, false, 1, section, true)} />
 </div>
 
 <style>
-	.undrawn {
-		width: 64px;
-		padding-top: 8px;
-		font-size: 9.5px;
-		color: var(--muted);
-		text-align: right;
-	}
+
 	.column {
 		display: flex;
 		flex-direction: column;

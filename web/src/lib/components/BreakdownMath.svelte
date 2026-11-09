@@ -5,15 +5,15 @@
 	// show it once. Every number is a graph output, only indexed here.
 	import { nr } from '#lib/numbering.ts';
 	import type { TensorData, Stage } from '#lib/types.ts';
-	import { rowValues } from '#lib/renderers/index.ts';
+	import { rowValues, type Selection } from '#lib/renderers/views.ts';
 	import { formatValue } from '#lib/viz/domain.ts';
 
-	let { steps, tensors, row, head, rowLabel }: {
+	let { steps, tensors, row, selection, rowLabel }: {
 		steps: Stage[];
 		tensors: TensorData[];
 		row: number;
-		/** the head per-head steps show */
-		head: number;
+		/** the head, cell and token per-head, cell and token steps show */
+		selection: Selection;
 		rowLabel: string;
 	} = $props();
 
@@ -21,7 +21,7 @@
 	/** each step's values for the row (steps that are not per row are left out) */
 	const rowed = $derived(
 		steps.flatMap((step, i) => {
-			const values = rowValues(step.kind, tensors[i], row, head);
+			const values = rowValues(step.kind, tensors[i], row, selection);
 			return values ? [{ step, values }] : [];
 		})
 	);

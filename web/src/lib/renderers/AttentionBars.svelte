@@ -1,27 +1,47 @@
 <script lang="ts">
-	// One query row's values over the train-row keys, as columns from a shared baseline.
+	// One query row's values over its keys, as columns from a shared baseline: by default the train-row
+	// keys (a click pins the key row); `keys` / `keyName` for other keys (tokens, inducing points).
 	import { nr } from '#lib/numbering.ts';
 	import type { MatrixView } from '#lib/tensor.ts';
 	import { formatValue } from '#lib/viz/domain.ts';
 	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
 	import { rowName, type RenderContext } from './props.ts';
 
-	let { view, row, ctx, title }: { view: MatrixView; row: number; ctx: RenderContext; title: string } = $props();
+	let {
+		view,
+		row,
+		ctx,
+		title,
+		keys: keyCount,
+		keyName,
+		over = 'the train rows'
+	}: {
+		view: MatrixView;
+		row: number;
+		ctx: RenderContext;
+		title: string;
+		/** how many keys (default: the train rows) */
+		keys?: number;
+		/** a key's name (default: its row, and a click pins it) */
+		keyName?: (c: number) => string;
+		/** what the keys are, for the caption */
+		over?: string;
+	} = $props();
 
 	const HEIGHT = 64;
-	const keys = $derived(Array.from({ length: Math.min(ctx.trainSize, view.cols) }, (_, c) => view.get(row, c)));
+	const keys = $derived(Array.from({ length: Math.min(keyCount ?? ctx.trainSize, view.cols) }, (_, c) => view.get(row, c)));
 	const extent = $derived(Math.max(...keys.map(Math.abs), 1e-9));
 	const hasNegative = $derived(keys.some((v) => v < 0));
 	const base = $derived(hasNegative ? HEIGHT / 2 : HEIGHT);
 	const scaleY = $derived((hasNegative ? HEIGHT / 2 : HEIGHT) / extent);
-	const width = $derived(Math.max(keys.length * 10, 200));
+	const width = $derived(Math.max(keys.length * (keys.length > 60 ? 4 : 10), 200));
 	const step = $derived(width / Math.max(keys.length, 1));
 </script>
 
 <figure>
-	<figcaption>{title} of {rowName(row, ctx)} over the train rows (head {nr(ctx.head)})</figcaption>
+	<figcaption>{title} of {rowName(row, ctx)} over {over} (head {nr(ctx.head)})</figcaption>
 	<svg viewBox="0 0 {width} {HEIGHT}" style:max-width="{width}px" role="img"
-		aria-label="{title} of row {nr(row)} over {keys.length} train rows">
+		aria-label="{title} of row {nr(row)} over {keys.length} keys">
 		<line x1="0" x2={width} y1={base} y2={base} class="baseline" />
 		{#each keys as v, c}
 			{@const h = Math.abs(v) * scaleY}
@@ -35,9 +55,9 @@
 				class:signed={hasNegative}
 				class:negative={v < 0}
 				role="presentation"
-				onpointermove={(e) => tooltip.show(e, [`key: ${rowName(c, ctx)}`, `${title}: ${formatValue(v)}`])}
+				onpointermove={(e) => tooltip.show(e, [`key: ${keyName ? keyName(c) : rowName(c, ctx)}`, `${title}: ${formatValue(v)}`])}
 				onpointerleave={() => tooltip.hide()}
-				onclick={() => ctx.pick(c)}
+				onclick={() => !keyName && ctx.pick(c)}
 			/>
 		{/each}
 	</svg>

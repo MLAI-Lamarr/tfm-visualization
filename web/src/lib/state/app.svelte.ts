@@ -20,7 +20,8 @@ import { Engine } from '#lib/engine/engine.ts';
 import { buildFeeds } from '#lib/feeds.ts';
 import type { RowTarget } from '#lib/rowview.ts';
 import { clampTrainSize, minTrainSize } from '#lib/split.ts';
-import { logitLens } from '#lib/structure.ts';
+import type { Selection } from '#lib/renderers/views.ts';
+import { cells, logitLens, type Cells } from '#lib/structure.ts';
 import type { Dataset, DatasetEntry, Manifest, ModelEntry, Section, Stage, Tensors } from '#lib/types.ts';
 import { SECTION_VIEW } from '#lib/view.ts';
 
@@ -94,6 +95,10 @@ export class App {
 	layers = $state<Record<string, number>>({});
 	/** the head shown per section with per-head stages, by section id (0 if unset) */
 	heads = $state<Record<string, number>>({});
+	/** the cell (feature group) cell kinds show, for models with cells */
+	cell = $state(0);
+	/** the readout token token kinds show, or null: the selected cell's token */
+	readout = $state<number | null>(null);
 	/** the row under the pointer, anywhere in the flow */
 	hover = $state<number | null>(null);
 	/** the row clicked last; null = the first test row */
@@ -174,6 +179,50 @@ export class App {
 
 	setHead(section: Section | string, head: number) {
 		this.heads[typeof section === 'string' ? section : section.id] = head;
+	}
+
+	/** The latest run's cells (feature groups), for models with cells */
+	get cells(): Cells | null {
+		return this.manifest && this.result ? cells(this.manifest.structure, this.result.outputs) : null;
+	}
+
+	/** The selected cell, within the latest run's cells */
+	get cellIndex(): number {
+		const count = this.cells?.count ?? 1;
+		return Math.min(this.cell, Math.max(count - 1, 0));
+	}
+
+	/** The selected token of token kinds: a readout token, else the selected cell's */
+	get token(): number {
+		return this.readout ?? (this.cells?.readout ?? 0) + this.cellIndex;
+	}
+
+	/** What a section's renderers show: its head, the cell and the token */
+	selection(section: Section | string | undefined): Selection {
+		return { head: this.headOf(section), cell: this.cellIndex, token: this.token };
+	}
+
+	/** Show a cell (and its token) */
+	selectCell(cell: number) {
+		this.cell = cell;
+		this.readout = null;
+	}
+
+	/** Show a token: readout tokens first, then the cells' */
+	selectToken(token: number) {
+		const readout = this.cells?.readout ?? 0;
+		if (token < readout) this.readout = token;
+		else this.selectCell(token - readout);
+	}
+
+	/** Show the cell whose group starts with feature `feature` (a click on a column of the input table);
+	 * a dropped feature starts no cell */
+	selectFeature(feature: number) {
+		const cells = this.cells;
+		if (!cells) return;
+		for (let c = 0; c < cells.count; c++) {
+			if (cells.features(c)[0] === feature) return this.selectCell(c);
+		}
 	}
 
 	/** The section a row target's layer belongs to (a probe's: the logit lens section) */
@@ -262,6 +311,8 @@ export class App {
 		this.resultVersion = -1;
 		this.layers = {};
 		this.heads = {};
+		this.cell = 0;
+		this.readout = null;
 		this.expanded = null;
 		this.inspected = null;
 		this.pinnedFrom = null;

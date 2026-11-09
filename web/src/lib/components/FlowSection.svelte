@@ -8,10 +8,10 @@
 	import { nr } from '#lib/numbering.ts';
 	import { flowColumns, leadStage, type FlowColumn } from '#lib/flow.ts';
 	import { LAYOUT } from '#lib/layout.ts';
-	import { PER_HEAD } from '#lib/renderers/index.ts';
+	import { PER_CELL, PER_HEAD, PER_TOKEN } from '#lib/renderers/index.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import type { Section, Stage } from '#lib/types.ts';
-	import { headCount, layerCount, residualInput } from '#lib/structure.ts';
+	import { cellLabel, headCount, layerCount, residualInput, shapeKind, tokenLabel } from '#lib/structure.ts';
 	import { SECTION_VIEW } from '#lib/view.ts';
 	import LogitLensColumn from './LogitLensColumn.svelte';
 	import QkvColumn from './QkvColumn.svelte';
@@ -20,6 +20,9 @@
 	let { app, section }: { app: App; section: Section } = $props();
 
 	const structure = $derived(app.manifest!.structure);
+	const cells = $derived(app.cells);
+	const names = $derived(app.dataset!.feature_names);
+	const tokens = $derived(cells ? cells.readout + cells.count : 0);
 	const logitLens = $derived(SECTION_VIEW[section.role].logitLens);
 	const collapsible = $derived(section.stages.length > 1 || logitLens);
 	const collapsed = $derived(collapsible && !!app.collapsed[section.id]);
@@ -31,8 +34,13 @@
 			if (last && (collapsed || last.title === title)) last.columns.push(column);
 			else out.push({ title, columns: [column] });
 		}
-		const perHead = (c: FlowColumn) => c.kind === 'qkv' || PER_HEAD.has(c.stage.kind);
-		return out.map((p) => ({ ...p, perHead: p.columns.some(perHead) }));
+		const kind = (c: FlowColumn) => (c.kind === 'qkv' ? c.query.kind : shapeKind(structure, section, c.stage));
+		return out.map((p) => ({
+			...p,
+			perHead: p.columns.some((c) => PER_HEAD.has(kind(c))),
+			perCell: p.columns.some((c) => PER_CELL.has(kind(c))),
+			perToken: p.columns.some((c) => PER_TOKEN.has(kind(c)))
+		}));
 	});
 
 	// Column positions, measured after layout, for the residual arcs
@@ -111,6 +119,24 @@
 			<div class="part" data-part={part.title}>
 				<div class="part-title">
 					{#if part.title && !collapsed}<span class="name">{part.title}</span>{/if}
+					{#if part.perCell && cells}
+						<span class="pager selector" title={cellLabel(cells, app.cellIndex, names)}>
+							<button aria-label="Previous cell" disabled={app.cellIndex === 0}
+								onclick={() => app.selectCell(app.cellIndex - 1)}>‹</button>
+							<span data-testid="cell">{cellLabel(cells, app.cellIndex, names).replace(/^Cell \d+/, `Cell ${nr(app.cellIndex)} / ${cells.count}`)}</span>
+							<button aria-label="Next cell" disabled={app.cellIndex === cells.count - 1}
+								onclick={() => app.selectCell(app.cellIndex + 1)}>›</button>
+						</span>
+					{/if}
+					{#if part.perToken && cells}
+						<span class="pager selector" title={tokenLabel(cells, app.token, names)}>
+							<button aria-label="Previous token" disabled={app.token === 0}
+								onclick={() => app.selectToken(app.token - 1)}>‹</button>
+							<span data-testid="token">{tokenLabel(cells, app.token, names)}</span>
+							<button aria-label="Next token" disabled={app.token === tokens - 1}
+								onclick={() => app.selectToken(app.token + 1)}>›</button>
+						</span>
+					{/if}
 					{#if part.perHead}
 						<span class="pager">
 							<button aria-label="Previous head" disabled={app.headOf(section) === 0}
@@ -218,6 +244,12 @@
 	.pager button {
 		padding: 0 5px;
 		line-height: 16px;
+	}
+	/* the cell / token pager: its label (a cell's features) may be long */
+	.selector > span {
+		max-width: 220px;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.columns {
 		display: flex;

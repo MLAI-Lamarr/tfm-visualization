@@ -1,5 +1,7 @@
 import type { RenderContext } from '#lib/renderers/props.ts';
 import type { App } from '#lib/state/app.svelte.ts';
+import { nr } from '#lib/numbering.ts';
+import { cellLabel, shapeKind, tokenLabel } from '#lib/structure.ts';
 import type { Section } from '#lib/types.ts';
 
 /** The render context for the latest result, in `section` (its head). In a flow column (`flow`), a click on
@@ -10,6 +12,11 @@ export function renderContext(app: App, large: boolean, scale = 1, section?: Sec
 		classNames: app.dataset!.class_names,
 		featureNames: app.dataset!.feature_names,
 		head: app.headOf(section),
+		cell: app.cellIndex,
+		token: app.token,
+		kindOf: (stage) => (section ? shapeKind(app.manifest!.structure, section, stage) : stage.kind),
+		cellName: (cell) => (app.cells ? cellLabel(app.cells, cell, app.dataset!.feature_names) : `Cell ${nr(cell)}`),
+		tokenName: (token) => (app.cells ? tokenLabel(app.cells, token, app.dataset!.feature_names) : `Token ${nr(token)}`),
 		focus: app.focus,
 		hover: app.hover,
 		lines: app.rowLines,
