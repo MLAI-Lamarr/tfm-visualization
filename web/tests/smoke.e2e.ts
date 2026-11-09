@@ -162,7 +162,16 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await page.mouse.up();
 	await expect(page.getByTestId('split')).toHaveText('52 train · 8 test');
 	await page.getByRole('button', { name: 'Run' }).click();
-	await waitForResult(page, version);
+	version = await waitForResult(page, version);
+
+	// the border stops where the last class would lose its only train row
+	await split.focus();
+	for (let i = 0; i < 15; i++) await page.keyboard.press('PageUp');
+	const min = Number(await split.getAttribute('aria-valuemin'));
+	expect(min).toBeGreaterThan(1);
+	await expect(split).toHaveAttribute('aria-valuenow', String(min));
+	await page.keyboard.press('ArrowUp');
+	await expect(split).toHaveAttribute('aria-valuenow', String(min));
 
 	expect(errors).toEqual([]);
 });

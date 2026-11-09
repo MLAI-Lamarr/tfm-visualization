@@ -236,6 +236,18 @@ def onnx_session(tmp_path_factory):
 def test_onnx_matches_torch(onnx_session, graph, dataset, rows, train_size, batch):
     inputs = tabpfn_v1.sample_inputs(rows=rows, train_size=train_size, batch=batch, seed=7, dataset=dataset)
     inputs["layer_weights"] = torch.from_numpy(np.random.default_rng(0).uniform(0, 1.5, (NUM_LAYERS, 4)).astype(np.float32))
+    assert_onnx_matches_torch(onnx_session, graph, inputs)
+
+
+def test_onnx_matches_torch_with_missing_values(onnx_session, graph):
+    """NaN cells, and features kept or dropped because of them (the wine_nan reference run)."""
+    names = ("x", "y", "train_size", "num_classes", "layer_weights")
+    inputs = dict(zip(names, graph_inputs("wine_nan")))
+    assert np.isnan(inputs["x"].numpy()).any()
+    assert_onnx_matches_torch(onnx_session, graph, inputs)
+
+
+def assert_onnx_matches_torch(onnx_session, graph, inputs: dict[str, torch.Tensor]) -> None:
     with torch.no_grad():
         expected = [t.numpy() for t in graph(*inputs.values())]
     got = onnx_session.run(list(OUTPUT_NAMES), {k: v.numpy() for k, v in inputs.items()})
@@ -245,4 +257,5 @@ def test_onnx_matches_torch(onnx_session, graph, dataset, rows, train_size, batc
             np.testing.assert_array_equal(a, b, err_msg=name)
             continue
         # float32 drift grows with the tensor's scale (attn_scores reach a few hundred).
-        np.testing.assert_allclose(a, b, atol=ATOL + 1e-5 * np.abs(b).max(), rtol=0, err_msg=name)
+        # NaN only where torch has NaN (missing cells in the preprocessing outputs).
+        np.testing.assert_allclose(a, b, atol=ATOL + 1e-5 * np.nanmax(np.abs(b), initial=0), rtol=0, err_msg=name)

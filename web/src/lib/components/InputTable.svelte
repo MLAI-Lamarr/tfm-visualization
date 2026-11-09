@@ -90,7 +90,8 @@
 								tabindex="0"
 								aria-orientation="vertical"
 								aria-label="Train/test split"
-								aria-valuemin={1}
+								title="Drag to move the split. Every class keeps at least one train row."
+								aria-valuemin={app.minTrainSize}
 								aria-valuemax={app.rows.length - 1}
 								aria-valuenow={app.trainSize}
 								aria-valuetext={`${app.trainSize} train rows, ${app.rows.length - app.trainSize} test rows`}

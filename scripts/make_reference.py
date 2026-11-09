@@ -39,7 +39,31 @@ TASKS = {
     "iris": ("iris", 40, 25, 1, 0),
     "cancer": ("breast_cancer", 48, 32, 2, 1),
     "wine": ("wine", 24, 10, 1, 2),
+    "wine_nan": ("wine", 24, 10, 2, 5),  # with add_missing()
 }
+MISSING_TASKS = {"wine_nan"}
+
+
+def add_missing(x_raw: np.ndarray, train_size: int) -> np.ndarray:
+    """NaN patterns that decide the feature selection: torch.unique counts every NaN as a value
+    of its own, so a feature is kept unless its train rows hold at most one unique value."""
+    x = x_raw.copy()
+    nan = np.float32("nan")
+    # member 0
+    x[:train_size, 0, 0] = 5.0
+    x[3, 0, 0] = nan  # constant plus one NaN on the train rows: kept
+    x[:train_size, 0, 1] = nan  # only NaNs on the train rows: kept (every row becomes NaN)
+    x[:train_size, 0, 2] = 1.5  # constant, no NaN: dropped
+    x[:train_size, 0, 4] = nan
+    x[2, 0, 4] = 0.7  # one value plus NaNs: kept
+    # member 1
+    x[:train_size, 1, 3] = 2.0
+    x[train_size + 1, 1, 3] = nan  # constant on the train rows, NaN only in a test row: dropped
+    x[:train_size, 1, 6] = nan
+    x[train_size:, 1, 6] = 1.0  # one NaN per train row, values only in test rows: kept
+    # both: scattered NaNs in train and test rows
+    x[:, :, 8][np.random.default_rng(5).random(x.shape[:2]) < 0.25] = nan
+    return x
 
 
 def weighted_runs() -> dict[str, tuple[str, np.ndarray]]:
@@ -127,6 +151,8 @@ def main() -> None:
     inputs = {}
     for name, (dataset, rows, train_size, batch, seed) in TASKS.items():
         x_raw, y = sample_task(dataset, rows, batch, seed)
+        if name in MISSING_TASKS:
+            x_raw = add_missing(x_raw, train_size)
         inputs[name] = (x_raw, y, train_size, paper_preprocess(utils, x_raw, train_size))
 
     runs = {name: (name, np.ones((NUM_LAYERS, 4), np.float32)) for name in TASKS}

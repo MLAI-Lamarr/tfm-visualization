@@ -19,6 +19,7 @@ import {
 import { Engine } from '#lib/engine/engine.ts';
 import { buildFeeds } from '#lib/feeds.ts';
 import type { RowTarget } from '#lib/rowview.ts';
+import { clampTrainSize, minTrainSize } from '#lib/split.ts';
 import type { Dataset, DatasetEntry, Manifest, Stage, Tensors } from '#lib/types.ts';
 import { SECTION_VIEW } from '#lib/view.ts';
 
@@ -270,9 +271,14 @@ export class App {
 		this.changed();
 	}
 
-	/** Move the train/test border; clamped so both sides keep at least one row */
+	/** The smallest train size: every class keeps a train row (#lib/split.ts) */
+	get minTrainSize(): number {
+		return minTrainSize(this.labels);
+	}
+
+	/** Move the train/test border; clamped so every class keeps a train row and one test row is left */
 	setTrainSize(trainSize: number) {
-		const clamped = Math.min(Math.max(Math.round(trainSize), 1), this.rows.length - 1);
+		const clamped = clampTrainSize(trainSize, this.labels);
 		if (clamped === this.trainSize) return;
 		this.trainSize = clamped;
 		this.changed();

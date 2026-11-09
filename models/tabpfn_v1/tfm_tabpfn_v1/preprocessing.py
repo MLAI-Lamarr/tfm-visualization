@@ -107,9 +107,10 @@ class Preprocessor(nn.Module):
     count, feature count and split stay dynamic in ONNX. Intermediates go through named
     nn.Identity hook points.
 
-    Same steps and constants as preprocess(), except: a feature counts as constant when its
-    min equals its max over the non-NaN train values (torch.unique also counts NaNs as values),
-    and features beyond max_features are dropped instead of raising.
+    Same steps and constants as preprocess(), except that features beyond max_features are
+    dropped instead of raising. The feature selection reproduces len(torch.unique(train
+    values)) > 1, where every NaN counts as a value of its own: a feature is kept when its
+    non-NaN train values differ, or when its train rows hold two NaNs, or a NaN and a value.
     """
 
     def __init__(self, max_features: int = 100, n_sigma: float = 4.0):
@@ -129,11 +130,14 @@ class Preprocessor(nn.Module):
         mean, std = masked_mean_std(x, is_train & ~torch.isnan(x))
         x = self.normalized(torch.clip((x - mean) / (std + .000001), min=-100, max=100))
 
-        # features that are not constant on the train rows
+        # features with more than one unique train value, each NaN counting as its own value
+        # (torch.unique's count in the original)
         train_values = is_train & ~torch.isnan(x)
         hi = torch.where(train_values, x, torch.full_like(x, -torch.inf)).amax(dim=0)
         lo = torch.where(train_values, x, torch.full_like(x, torch.inf)).amin(dim=0)
-        used = self.used_features(hi > lo)
+        train_nans = (is_train & torch.isnan(x)).sum(dim=0)
+        has_value = train_values.any(dim=0).long()
+        used = self.used_features((hi > lo) | (train_nans + has_value >= 2))
 
         # remove_outliers, per feature, so it can run before the selection
         data_mean, data_std = masked_mean_std(x, train_values)

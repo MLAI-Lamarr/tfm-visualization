@@ -236,8 +236,8 @@ def build() -> ExportSpec:
                                  "support columns apply to train rows, query columns to test rows",
                 "preprocess_normalized": "(rows, batch, features) (x - mean) / std over the train rows, "
                                          "clipped to ±100",
-                "preprocess_used_features": "(batch, features) bool, False for features constant on the "
-                                            "train rows (dropped)",
+                "preprocess_used_features": "(batch, features) bool, False for features with at most one "
+                                            "unique train value, each NaN counting as its own (dropped)",
                 "preprocess_outliers_removed": "(rows, batch, features) after soft-clipping values "
                                                "beyond 4 std of the train inliers",
                 "preprocess_output": "(rows, batch, 100) model input: used features first, scaled by "
