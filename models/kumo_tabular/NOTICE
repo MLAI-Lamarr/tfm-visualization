@@ -16,7 +16,9 @@ categorical cells, KV cache, chunking, autocast kernels, grouped-query attention
 computed by hand (q kᵀ / √d, softmax, context) to expose per-head maps and every step of the
 query/key transform (RoPE, per-head RMSNorm, log-length scaling, gate); RMSNorm written out;
 the train/test split and the number of valid columns given as tensors and applied as masks;
-every row is a query in every layer; named nn.Identity hook points added; preprocessing
+every row is a query in every layer; broadcasts and RoPE positions computed from the data
+(not .expand() / arange of a shape) so the traced ONNX graph keeps its sizes dynamic; named
+nn.Identity hook points added; preprocessing
 (the default recipe's numerical path for ensemble member 0, without the random augmentations
 FlipSign / ShuffleColumns / ShuffleCategories) ported to a reference function and to an
 nn.Module that removes dropped columns with a gather instead of data-dependent slicing.

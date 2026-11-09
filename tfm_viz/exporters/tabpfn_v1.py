@@ -13,8 +13,8 @@ from tfm_tabpfn_v1.loader import CHECKPOINT_NAME
 from tfm_viz import WEIGHTS_DIR
 from tfm_viz.data import sample_task
 from tfm_viz.exporters.base import ExportSpec, HookCapture
-from tfm_viz.exporters.readout import READOUT_SUFFIXES, readout
-from tfm_viz.structure import SECTION_INPUT, add_norm_breakdown, stage
+from tfm_viz.exporters.readout import READOUT_SUFFIXES, readouts
+from tfm_viz.structure import SECTION_INPUT, add_norm_breakdown, attention_stages, stage
 
 CHECKPOINT = WEIGHTS_DIR / "tabpfn_v1" / CHECKPOINT_NAME
 NUM_LAYERS = 12
@@ -97,10 +97,8 @@ class TabPFNGraph(nn.Module):
         x_model = self.preprocessor(x, train_size)
         outputs = self.hooks.take()
         outputs.update(zip(MODEL_OUTPUT_NAMES, self.hooked(x_model, y, train_size, layer_weights)))
-        prefixes = [f"layer_{l}_probe" for l in PROBE_LAYERS] + ["final"]
-        for prefix in prefixes:
-            outputs.update(readout(prefix, outputs[f"{prefix}_logits"], y, train_size, num_classes,
-                                   SOFTMAX_TEMPERATURE))
+        readouts(outputs, [f"layer_{l}_probe" for l in PROBE_LAYERS] + ["final"], y, train_size, num_classes,
+                 SOFTMAX_TEMPERATURE)
         return tuple(outputs[name] for name in OUTPUT_NAMES)
 
 
@@ -143,20 +141,7 @@ def structure(num_heads: int, max_features: int, max_classes: int) -> dict:
             ]},
             {"id": "layer", "title": "Layer", "role": "layer", "per_layer": True,
              "layers": {"count": NUM_LAYERS, "heads": num_heads}, "stages": [
-                stage("q", "Query", "layer_{layer}_attn_q", "query", "Q = x · W_Q",
-                      inputs={"from": SECTION_INPUT}, part="Attention"),
-                stage("k", "Key", "layer_{layer}_attn_k", "key", "K = x · W_K",
-                      inputs={"from": SECTION_INPUT}, part="Attention"),
-                stage("v", "Value", "layer_{layer}_attn_v", "value", "V = x · W_V",
-                      inputs={"from": SECTION_INPUT}, part="Attention"),
-                stage("scores", "Scores", "layer_{layer}_attn_scores", "attention_scores", "Q · Kᵀ / √d",
-                      inputs={"query": "q", "key": "k"}, part="Attention"),
-                stage("probs", "Attention", "layer_{layer}_attn_probs", "attention_probs",
-                      "softmax over the train-row keys", inputs={"scores": "scores"}, part="Attention"),
-                stage("context", "Context", "layer_{layer}_attn_context", "attention_context", "P · V",
-                      inputs={"probs": "probs", "value": "v"}, part="Attention"),
-                stage("attn_out", "Attention output", "layer_{layer}_attn_out", "row_vectors",
-                      "concat(heads) · W_O", inputs={"from": "context"}, part="Attention"),
+                *attention_stages("layer_{layer}_attn"),
                 stage("post_attn", "Add & norm", "layer_{layer}_post_attn", "add_norm",
                       "h = LayerNorm(x + w · attn)", inputs={"x": SECTION_INPUT, "sublayer": "attn_out"},
                       part="Attention",

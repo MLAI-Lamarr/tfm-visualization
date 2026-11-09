@@ -122,6 +122,30 @@ def add_norm_breakdown(x: tuple[str, str], sublayer: tuple[str, str], prefix: st
     ]
 
 
+def attention_stages(prefix: str, *, q: str = "Q = x · W_Q", k: str = "K = x · W_K", v: str = "V = x · W_V",
+                     scores: str = "Q · Kᵀ / √d", probs: str = "softmax over the train-row keys",
+                     out: str = "concat(heads) · W_O", part: str = "Attention", x: str = SECTION_INPUT,
+                     breakdowns: dict[str, list[dict]] | None = None) -> list[dict]:
+    """The stages of a multi-head attention over rows, in order: query, key, value (from `x`), scores,
+    probabilities, context, attention output. Outputs are <prefix>_{q, k, v, scores, probs, context, out};
+    the formulas are the arguments; `breakdowns` adds steps to q / k / v (by stage id)."""
+    breakdowns = breakdowns or {}
+    qkv = [stage(id, title, f"{prefix}_{id}", id_kind, formula, inputs={"from": x}, part=part,
+                 breakdown=breakdowns.get(id))
+           for id, title, id_kind, formula in (("q", "Query", "query", q), ("k", "Key", "key", k),
+                                               ("v", "Value", "value", v))]
+    return qkv + [
+        stage("scores", "Scores", f"{prefix}_scores", "attention_scores", scores,
+              inputs={"query": "q", "key": "k"}, part=part),
+        stage("probs", "Attention", f"{prefix}_probs", "attention_probs", probs, inputs={"scores": "scores"},
+              part=part),
+        stage("context", "Context", f"{prefix}_context", "attention_context", "P · V",
+              inputs={"probs": "probs", "value": "v"}, part=part),
+        stage("attn_out", "Attention output", f"{prefix}_out", "row_vectors", out, inputs={"from": "context"},
+              part=part),
+    ]
+
+
 def expand(name: str, layers: int) -> list[str]:
     return [name.format(layer=l) for l in range(layers)] if "{layer}" in name else [name]
 

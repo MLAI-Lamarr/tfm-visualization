@@ -13,6 +13,8 @@ from tfm_viz import FIXTURES_DIR
 from tfm_viz.exporters import kumo_tabular
 from tfm_viz.exporters.kumo_tabular import CHECKPOINT, ICL_LAYERS as GRAPH_ICL_LAYERS, OUTPUT_NAMES, KumoGraph
 
+import onnx_parity
+
 ATOL = 1e-4  # logits, probabilities, attention maps
 # The pre-norm residual stream grows (|x| up to ~20) and float32 rounding differs between the hand-written
 # attention and upstream's scaled_dot_product_attention, so stream tensors get a scale-aware tolerance.
@@ -310,14 +312,7 @@ def test_graph_hooks_match_model(graph, hooks):
 
 @pytest.fixture(scope="module")
 def onnx_session(tmp_path_factory):
-    ort = pytest.importorskip("onnxruntime")
-    spec = kumo_tabular.build()
-    path = tmp_path_factory.mktemp("onnx") / "kumo_tabular.onnx"
-    with torch.no_grad():
-        torch.onnx.export(spec.module, tuple(spec.sample_inputs.values()), path,
-                          input_names=spec.input_names, output_names=spec.output_names,
-                          dynamic_axes=spec.dynamic_axes, opset_version=17, dynamo=False)
-    return ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    return onnx_parity.onnx_session(kumo_tabular.build(), tmp_path_factory.mktemp("onnx"))
 
 
 @pytest.mark.parametrize("dataset,rows,train_size,batch,features",
@@ -336,18 +331,8 @@ def test_onnx_matches_torch_with_dropped_columns(onnx_session, graph):
 
 
 def assert_onnx_matches_torch(onnx_session, graph, inputs: dict[str, torch.Tensor]) -> None:
-    expected = run_graph(graph, inputs)
-    got = onnx_session.run(OUTPUT_NAMES, {k: v.numpy() for k, v in inputs.items()})
-    for name, a in zip(OUTPUT_NAMES, got):
-        b = expected[name]
-        if name.endswith("_probs"):
-            close(a, b, atol=1e-4)
-        assert a.shape == b.shape, name
-        if a.dtype.kind in "bi":  # used_features, num_columns, cell_features, pred
-            np.testing.assert_array_equal(a, b, err_msg=name)
-            continue
-        np.testing.assert_allclose(a, b, atol=ONNX_ATOL + ONNX_RTOL * np.nanmax(np.abs(b), initial=0), rtol=0,
-                                   err_msg=name)
+    onnx_parity.assert_onnx_matches_torch(onnx_session, graph, OUTPUT_NAMES, inputs, atol=ONNX_ATOL,
+                                          rtol=ONNX_RTOL, probs_atol=ATOL)
 
 
 # --- claims of the paper (the Kumo Tabular blog post and figure; docs/kumo_tabular_paper_check.md) ------

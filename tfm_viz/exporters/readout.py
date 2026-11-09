@@ -22,6 +22,13 @@ def test_accuracy(pred: Tensor, y: Tensor, train_size: Tensor) -> Tensor:
     return correct.sum(dim=0).float() / labelled.sum(dim=0).float()
 
 
+def readouts(outputs: dict[str, Tensor], prefixes: list[str], y: Tensor, train_size: Tensor, num_classes: Tensor,
+             temperature: float) -> None:
+    """readout() of every `<prefix>_logits` in `outputs` (the probes, then "final"), added to `outputs`."""
+    for prefix in prefixes:
+        outputs.update(readout(prefix, outputs[f"{prefix}_logits"], y, train_size, num_classes, temperature))
+
+
 def readout(prefix: str, logits: Tensor, y: Tensor, train_size: Tensor, num_classes: Tensor,
             temperature: float) -> dict[str, Tensor]:
     """{prefix}_probs (rows, batch, C), {prefix}_pred (rows, batch) int64, {prefix}_accuracy (batch,)."""

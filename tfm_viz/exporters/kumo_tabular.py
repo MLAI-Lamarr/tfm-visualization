@@ -8,8 +8,6 @@ tensors, (batch, heads, rows, dim) for per-head ones. Only what the page shows i
 graph has many more hook points (see tfm_kumo_tabular.layers), and the encoder's would make a run
 several hundred MB (see HOOKS for what is left out).
 """
-from dataclasses import dataclass
-
 import torch
 from torch import nn
 
@@ -18,9 +16,9 @@ from tfm_kumo_tabular.preprocessing import kept_index
 
 from tfm_viz import WEIGHTS_DIR
 from tfm_viz.data import sample_task
-from tfm_viz.exporters.base import ExportSpec, HookCapture
-from tfm_viz.exporters.readout import READOUT_SUFFIXES, readout
-from tfm_viz.structure import SECTION_INPUT, stage
+from tfm_viz.exporters.base import ExportSpec, Hook, HookCapture, dynamic_axes_from, take
+from tfm_viz.exporters.readout import READOUT_SUFFIXES, readouts
+from tfm_viz.structure import SECTION_INPUT, attention_stages, stage
 
 CHECKPOINT = WEIGHTS_DIR / "kumo_tabular" / "classifier.pt"
 CONFIG = CONFIGS["small"]
@@ -32,20 +30,6 @@ READOUT_TOKENS = CONFIG["num_readout_tokens"]
 MAX_FEATURES = 12  # bounds the per-cell encoder outputs (about 120 MB per run at 100 rows)
 MAX_CLASSES = 10
 SOFTMAX_TEMPERATURE = 1.0  # upstream's Softmax() default
-
-
-@dataclass(frozen=True)
-class Hook:
-    """One graph output taken from a hook point: `module` is its path in the model (or the
-    preprocessor, prefixed "preprocessor."), `permute` reorders the model's batch-first layout
-    into the output's `axes` (None = as is), `reshape` = "heads" turns (..., H, 1, 1) query
-    scales into (batch, heads)."""
-
-    name: str
-    module: str
-    axes: tuple[str, ...]
-    permute: tuple[int, ...] | None = None
-    reshape: str | None = None
 
 
 ROWS = ("rows", "batch", "dim")
@@ -153,13 +137,6 @@ OUTPUT_NAMES = list(OUTPUT_AXES)
 DYNAMIC = {"rows", "batch", "features", "tokens"}
 
 
-def take(captured: torch.Tensor, hook: Hook) -> torch.Tensor:
-    t = captured.permute(hook.permute) if hook.permute else captured
-    if hook.reshape == "heads":  # (B, [R,] H, 1, 1): the scale depends only on the table's key count
-        t = t[:, :, 0, 0] if t.dim() == 4 else t[:, 0, :, 0, 0]
-    return t
-
-
 class KumoGraph(nn.Module):
     """The exported graph: raw x (rows, batch, F), y (rows, batch), train_size, num_classes ->
     preprocessing -> model -> logit lens and readouts, in OUTPUT_NAMES order."""
@@ -190,9 +167,7 @@ class KumoGraph(nn.Module):
         decode = self.model.icl_block.decode
         for l, probe in enumerate(PROBES):
             outputs[f"{probe}_logits"] = decode(captured[f"icl_block.layers.{l}.output"]).permute(B_R)
-        for prefix in [*PROBES, "final"]:
-            outputs.update(readout(prefix, outputs[f"{prefix}_logits"], y, train_size, num_classes,
-                                   SOFTMAX_TEMPERATURE))
+        readouts(outputs, [*PROBES, "final"], y, train_size, num_classes, SOFTMAX_TEMPERATURE)
         return tuple(outputs[name] for name in OUTPUT_NAMES)
 
 
@@ -309,36 +284,24 @@ def structure() -> dict:
             ]},
             {"id": "layer", "title": "ICL layer", "role": "layer", "per_layer": True,
              "layers": {"count": ICL_LAYERS, "heads": ICL_HEADS}, "stages": [
-                 stage("q", "Query", "layer_{layer}_attn_q", "query", "Q̃ = RMSNorm(RMSNorm(x) · W_Q) · a_h log n_train",
-                       inputs={"from": SECTION_INPUT}, part="Attention", breakdown=[
-                           stage("query_in", "Query norm", "layer_{layer}_query_in", "row_vectors", "RMSNorm(x)"),
-                           stage("q_proj", "Projection", "layer_{layer}_attn_q_proj", "head_vectors", "· W_Q"),
-                           stage("q_norm", "Head norm", "layer_{layer}_attn_q_norm", "head_vectors", "RMSNorm"),
-                           stage("q_scale", "Length scale", "layer_{layer}_attn_q_scale", "head_scalars",
-                                 "a_h · log n_train"),
-                           stage("q", "Query", "layer_{layer}_attn_q", "query", "Q̃"),
-                       ]),
-                 stage("k", "Key", "layer_{layer}_attn_k", "key", "K̃ = RMSNorm(RMSNorm(x) · W_K)",
-                       inputs={"from": SECTION_INPUT}, part="Attention", breakdown=[
-                           stage("key_value_in", "Key/value norm", "layer_{layer}_key_value_in", "row_vectors",
-                                 "RMSNorm(x)"),
-                           stage("k_proj", "Projection", "layer_{layer}_attn_k_proj", "head_vectors", "· W_K"),
-                           stage("k", "Key", "layer_{layer}_attn_k", "key", "K̃ = RMSNorm(·)"),
-                       ]),
-                 stage("v", "Value", "layer_{layer}_attn_v", "value", "V = RMSNorm(x) · W_V",
-                       inputs={"from": SECTION_INPUT}, part="Attention", breakdown=[
-                           stage("key_value_in", "Key/value norm", "layer_{layer}_key_value_in", "row_vectors",
-                                 "RMSNorm(x)"),
-                           stage("v", "Value", "layer_{layer}_attn_v", "value", "· W_V"),
-                       ]),
-                 stage("scores", "Scores", "layer_{layer}_attn_scores", "attention_scores", "Q̃ · K̃ᵀ / √d",
-                       inputs={"query": "q", "key": "k"}, part="Attention"),
-                 stage("probs", "Attention", "layer_{layer}_attn_probs", "attention_probs",
-                       "softmax over the train-row keys", inputs={"scores": "scores"}, part="Attention"),
-                 stage("context", "Context", "layer_{layer}_attn_context", "attention_context", "P · V",
-                       inputs={"probs": "probs", "value": "v"}, part="Attention"),
-                 stage("attn_out", "Attention output", "layer_{layer}_attn_out", "row_vectors",
-                       "concat(heads) · W_O", inputs={"from": "context"}, part="Attention"),
+                 *attention_stages(
+                     "layer_{layer}_attn", q="Q̃ = RMSNorm(RMSNorm(x) · W_Q) · a_h log n_train",
+                     k="K̃ = RMSNorm(RMSNorm(x) · W_K)", v="V = RMSNorm(x) · W_V", scores="Q̃ · K̃ᵀ / √d",
+                     breakdowns={
+                         "q": [stage("query_in", "Query norm", "layer_{layer}_query_in", "row_vectors", "RMSNorm(x)"),
+                               stage("q_proj", "Projection", "layer_{layer}_attn_q_proj", "head_vectors", "· W_Q"),
+                               stage("q_norm", "Head norm", "layer_{layer}_attn_q_norm", "head_vectors", "RMSNorm"),
+                               stage("q_scale", "Length scale", "layer_{layer}_attn_q_scale", "head_scalars",
+                                     "a_h · log n_train"),
+                               stage("q", "Query", "layer_{layer}_attn_q", "query", "Q̃")],
+                         "k": [stage("key_value_in", "Key/value norm", "layer_{layer}_key_value_in", "row_vectors",
+                                     "RMSNorm(x)"),
+                               stage("k_proj", "Projection", "layer_{layer}_attn_k_proj", "head_vectors", "· W_K"),
+                               stage("k", "Key", "layer_{layer}_attn_k", "key", "K̃ = RMSNorm(·)")],
+                         "v": [stage("key_value_in", "Key/value norm", "layer_{layer}_key_value_in", "row_vectors",
+                                     "RMSNorm(x)"),
+                               stage("v", "Value", "layer_{layer}_attn_v", "value", "· W_V")],
+                     }),
                  stage("attn_residual", "Add", "layer_{layer}_attn_residual", "residual_add", "h = x + attn",
                        inputs={"x": SECTION_INPUT, "sublayer": "attn_out"}, part="Attention"),
                  stage("mlp_out", "MLP", "layer_{layer}_mlp_out", "row_vectors", "GELU(RMSNorm(h) · W_1) · W_2",
@@ -360,9 +323,8 @@ def structure() -> dict:
 
 def build() -> ExportSpec:
     module = KumoGraph(load_model(CHECKPOINT)).eval()
-    dynamic_axes = {"x": {0: "rows", 1: "batch", 2: "features"}, "y": {0: "rows", 1: "batch"}}
-    for name, axes in OUTPUT_AXES.items():
-        dynamic_axes[name] = {i: a for i, a in enumerate(axes) if a in DYNAMIC}
+    axes = {"x": ("rows", "batch", "features"), "y": ("rows", "batch"), **OUTPUT_AXES}
+    dynamic_axes = dynamic_axes_from(axes, DYNAMIC)
     return ExportSpec(
         name="kumo_tabular",
         module=module,
