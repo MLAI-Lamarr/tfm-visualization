@@ -5,7 +5,7 @@ import pytest
 import torch
 
 from tfm_tabpfn_v1 import Preprocessor, load_model, preprocess
-from tfm_tabpfn_v1.loader import IGNORED_KEYS
+from tfm_tabpfn_v1.loader import CHECKPOINT_SHA256, IGNORED_KEYS, download_checkpoint, sha256_file
 
 from tfm_viz import FIXTURES_DIR
 from tfm_viz.data import sample_task
@@ -46,6 +46,20 @@ def outputs(hooked) -> dict[str, dict[str, np.ndarray]]:
         for run in RUNS:
             results[run] = {k: v.numpy() for k, v in zip(MODEL_OUTPUT_NAMES, hooked(*run_inputs(run)))}
     return results
+
+
+def test_checkpoint_is_the_released_file():
+    assert sha256_file(tabpfn_v1.CHECKPOINT) == CHECKPOINT_SHA256
+
+
+def test_download_rejects_a_wrong_file(tmp_path):
+    source = tmp_path / "source.cpkt"
+    source.write_bytes(b"not the checkpoint")
+    target = tmp_path / "weights" / "model.cpkt"
+    with pytest.raises(RuntimeError, match="sha256"):
+        download_checkpoint(target, source.as_uri())
+    assert not target.exists() and not target.with_suffix(".cpkt.part").exists()
+    assert download_checkpoint(target, source.as_uri(), sha256_file(source)).read_bytes() == b"not the checkpoint"
 
 
 def test_checkpoint_loads_strict():

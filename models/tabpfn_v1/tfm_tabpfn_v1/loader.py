@@ -6,6 +6,7 @@
 The checkpoint is a (model_state, optimizer_state, config) tuple of tensors and plain data,
 so it loads with weights_only=True and needs no TabPFN package.
 """
+import hashlib
 import urllib.request
 from pathlib import Path
 
@@ -15,17 +16,34 @@ from .model import TransformerModel
 
 CHECKPOINT_NAME = "prior_diff_real_checkpoint_n_0_epoch_42.cpkt"
 CHECKPOINT_URL = f"https://github.com/automl/TabPFN/raw/tabpfn_v1/tabpfn/models_diff/{CHECKPOINT_NAME}"
+# sha256 of the released file (103350223 bytes; its git blob 54637234840a3dcddac71634f7acb64c5aeb1ea4
+# matches the tabpfn_v1 branch of automl/TabPFN, now PriorLabs/TabPFN)
+CHECKPOINT_SHA256 = "3c9aadaeddbf51462af8c0ee4b3ca3c697890f77e92318abbb0821b75261c392"
 
 # State-dict entries that are not part of the inference architecture.
 IGNORED_KEYS = {"criterion.weight"}  # CrossEntropyLoss weight buffer
 
 
-def download_checkpoint(path: Path, url: str = CHECKPOINT_URL) -> Path:
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def download_checkpoint(path: Path, url: str = CHECKPOINT_URL, sha256: str = CHECKPOINT_SHA256) -> Path:
+    """Download the checkpoint unless it is there. The download is kept only when its sha256
+    matches; a file already at `path` is trusted (check it with sha256_file)."""
     path = Path(path)
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".part")
         urllib.request.urlretrieve(url, tmp)
+        got = sha256_file(tmp)
+        if got != sha256:
+            tmp.unlink()
+            raise RuntimeError(f"{url}: sha256 {got}, expected {sha256}; the download was deleted")
         tmp.rename(path)
     return path
 
