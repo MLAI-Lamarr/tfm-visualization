@@ -45,6 +45,11 @@ test('switches models, keeping the input, and pages each section on its own', as
 	await expect(encoder.locator('.residual')).toHaveCount(4);
 	await expect(icl.locator('.residual')).toHaveCount(2);
 
+	// scores are colored per query row (Kumo's length scale gives whole rows large offsets)
+	await icl.locator('[data-stage="scores"] .title').click();
+	await expect(page.getByTestId('per-row-colors')).toBeVisible();
+	await page.keyboard.press('Escape');
+
 	// the logit lens is the model's own head applied to each layer: named a lens, not a probe
 	await expect(page.getByTestId('lens-source')).toContainText('raw logit lens');
 	await page.getByRole('button', { name: 'Layer 3', exact: true }).click(); // the summary's column

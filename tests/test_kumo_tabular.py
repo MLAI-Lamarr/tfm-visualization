@@ -348,3 +348,45 @@ def assert_onnx_matches_torch(onnx_session, graph, inputs: dict[str, torch.Tenso
             continue
         np.testing.assert_allclose(a, b, atol=ONNX_ATOL + ONNX_RTOL * np.nanmax(np.abs(b), initial=0), rtol=0,
                                    err_msg=name)
+
+
+# --- claims of the paper (the Kumo Tabular blog post and figure; docs/kumo_tabular_paper_check.md) ------
+
+@pytest.fixture(scope="module")
+def iris_out(graph) -> dict[str, np.ndarray]:
+    return run_graph(graph, graph_inputs("iris"))
+
+
+def test_claim_label_embedding_on_context_cells(iris_out):
+    """"Every token in the context receives a label embedding": the same vector on every cell of a
+    train row, nothing on test rows."""
+    t = train_size("iris")
+    label = iris_out["embedding_cells"] - iris_out["embedding_cell_tokens"]
+    assert np.abs(label[t:]).max() == 0
+    close(label[:t], np.broadcast_to(label[:t, :, :1], label[:t].shape), atol=1e-6)
+    assert np.abs(label[:t]).max() > 0.1
+
+
+def test_claim_cls_tokens_skip_column_attention(iris_out):
+    """Figure: "[CLS] skip column attention": the readout tokens enter each row block unchanged."""
+    for e in range(1, ENCODER_LAYERS):
+        np.testing.assert_array_equal(iris_out[f"encoder_{e}_row_input"][:, :, :4],
+                                      iris_out[f"encoder_{e - 1}_row_output"][:, :, :4])
+
+
+def test_claim_last_row_attention_reads_out_cls_only(iris_out):
+    """Figure: "Row attn K: read-out, queries: [CLS] only"."""
+    assert iris_out[f"encoder_{ENCODER_LAYERS - 1}_row_probs"].shape[3] == 4
+    assert iris_out["encoder_0_row_probs"].shape[3] == 4 + iris_out["preprocess_num_columns"][0]
+
+
+def test_claim_length_aware_temperature(graph, model):
+    """"Scales every query by a temperature that grows with the logarithm of the number of keys, with a
+    coefficient learned separately for each attention head": ICL keys = train rows, row attention keys =
+    the row's tokens (4 readouts + cells)."""
+    a = run_graph(graph, kumo_tabular.sample_inputs(rows=60, train_size=50))
+    b = run_graph(graph, kumo_tabular.sample_inputs(rows=60, train_size=20))
+    close(a["layer_3_attn_q_scale"] / b["layer_3_attn_q_scale"], np.log(50) / np.log(20), atol=1e-5)
+    head_scale = model.row_embedding.row_blocks[0].attn.sdpa.query_scaling.head_scale.detach().numpy()
+    close(a["encoder_0_row_q_scale"][0] / head_scale, np.log(4 + 4), atol=1e-5)
+    assert len(set(np.round(head_scale, 6))) == len(head_scale)  # one coefficient per head

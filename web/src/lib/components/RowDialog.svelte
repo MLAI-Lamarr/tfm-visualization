@@ -88,16 +88,21 @@
 	{@const value = term.value}
 	{#if value.kind === 'vector'}
 		{@const view = column(value.view)}
+		{@const colors = value.colors ? column(value.colors) : view}
 		<div class="cells" style:height="{height}px">
-			<Heatmap {view} kind={value.scale} domain={value.domain} width={COLUMN_W}
+			<Heatmap view={colors} kind={value.scale} domain={value.domain} width={COLUMN_W}
 				height={view.rows === 1 ? COLUMN_W : height} separateRows={view.rows > 1 && view.rows <= 64}
-				describe={(d, _c, v) => [`${term.title}, ${value.colName(d)}`, formatValue(v)]}
+				describe={(d) => [`${term.title}, ${value.colName(d)}`, formatValue(view.get(d, 0))]}
 				onpick={term.source ? () => upstream(term) : undefined}
 				label="{term.title} of {rowLabel}: {view.rows} values" />
 		</div>
 		<div class="foot">
 			<span class="count">{view.rows === 1 ? 'one value' : `${view.rows} values`}</span>
-			<SpectrumLegend kind={value.scale} domain={value.domain} width={112} />
+			{#if value.colors}
+				<span class="count">colors: this row's lowest → highest</span>
+			{:else}
+				<SpectrumLegend kind={value.scale} domain={value.domain} width={112} />
+			{/if}
 		</div>
 	{:else if value.kind === 'classes'}
 		<div class="cells" style:height="{height}px">

@@ -10,7 +10,7 @@ import { PER_HEAD, ROW_ATTENTION, rowView, type Selection } from '#lib/renderers
 import { at, batchRow, fill, rowMatrix, type MatrixView } from '#lib/tensor.ts';
 import type { Section, Stage, Structure, Tensors } from '#lib/types.ts';
 import type { ScaleKind } from '#lib/viz/colors.ts';
-import { robustMax } from '#lib/viz/domain.ts';
+import { robustMax, rowScaled } from '#lib/viz/domain.ts';
 import { nr } from '#lib/numbering.ts';
 import { layerCount, lensWords, logitLens, shapeKind } from '#lib/structure.ts';
 
@@ -21,7 +21,15 @@ export type RowTarget =
 
 export type TermValue =
 	/** one value per dimension, all rows (the dialog shows one) */
-	| { kind: 'vector'; view: MatrixView; scale: ScaleKind; domain: number; colName: (c: number) => string }
+	| {
+			kind: 'vector';
+			view: MatrixView;
+			scale: ScaleKind;
+			domain: number;
+			colName: (c: number) => string;
+			/** colors other than the values (scores: per row, viz/domain.ts rowScaled), on `scale` with `domain` */
+			colors?: MatrixView;
+	  }
 	/** class probabilities, all rows */
 	| { kind: 'classes'; view: MatrixView }
 	/** kept / dropped per feature, the same for every row */
@@ -137,11 +145,15 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 			return { kind: 'none', note: points ? 'inducing points, not rows: see the enlarged stage' : 'only the readout tokens here' };
 		}
 		const attention = ['attention_scores', 'attention_probs', 'token_attention', 'row_point_attention', 'point_row_attention'];
+		if (kind === 'attention_scores') {
+			// colored per query row, like the scores matrix: the softmax ignores a row's common offset
+			return { kind: 'vector', view, colors: rowScaled(view, trainSize), scale: 'sequential', domain: 1, colName: colNames(view.cols, kind) };
+		}
 		return {
 			kind: 'vector',
 			view,
 			scale: ROW_ATTENTION.has(kind) || kind === 'attention_probs' ? 'sequential' : 'diverging',
-			domain: robustMax(view, kind === 'attention_scores' || kind === 'attention_probs' ? trainSize : view.cols),
+			domain: robustMax(view, kind === 'attention_probs' ? trainSize : view.cols),
 			colName: attention.includes(kind) && !kind.startsWith('attention') ? keyNames(kind) : colNames(view.cols, kind)
 		};
 	}

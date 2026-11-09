@@ -235,7 +235,8 @@ def structure() -> dict:
             ]},
             {"id": "cells", "title": "Cell embedding", "role": "embedding", "per_layer": False, "stages": [
                 stage("cell_tokens", "Cell tokens", "embedding_cell_tokens", "cell_vectors",
-                      "Σ_g W · [sin(x_g·f_g), cos(x_g·f_g)] + b + W_nan · missing_g", inputs={"from": SECTION_INPUT}),
+                      "NaN → the column's train mean; Σ_g W · [sin(x_g·f_g), cos(x_g·f_g)] + b + W_nan · missing_g",
+                      inputs={"from": SECTION_INPUT}),
                 stage("cells", "+ Label", "embedding_cells", "cell_vectors", "+ y · W_y (train rows)",
                       inputs={"from": "cell_tokens"}),
             ]},
