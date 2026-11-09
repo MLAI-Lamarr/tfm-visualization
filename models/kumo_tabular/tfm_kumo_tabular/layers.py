@@ -25,6 +25,13 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 
 
+def zeros_shaped(t: Tensor, dtype: torch.dtype | None = None) -> Tensor:
+    """Zeros with t's shape, for broadcasting a tensor to a data-dependent shape by adding them.
+    Computed from t's values on purpose: the ONNX exporter folds .expand() and torch.zeros_like()
+    into constants of the sample's sizes. isnan · 0 is 0 for every value, NaN included."""
+    return t.isnan().to(t.dtype if dtype is None else dtype) * 0
+
+
 class RMSNorm(nn.Module):
     """x / sqrt(mean(x²) + eps) · weight over the last dim, like torch.nn.RMSNorm (eps=None means
     float32 machine epsilon). Written out because opset 17 has no RMSNorm op."""
@@ -48,9 +55,10 @@ class RotaryEmbedding(nn.Module):
         self.inv_freq = nn.Parameter(inv_freq, requires_grad=False)
 
     def forward(self, x: Tensor) -> Tensor:  # (..., S, H, C)
-        pos = torch.arange(x.shape[-3], device=x.device, dtype=torch.float32)
-        freq = pos[:, None] * self.inv_freq  # (S, C/2)
-        sin, cos = freq.sin()[:, None, :], freq.cos()[:, None, :]  # (S, 1, C/2)
+        # positions 0..S-1 counted from the data (not arange(S): the exporter folds that into the sample's S)
+        pos = (zeros_shaped(x[..., 0, 0]) + 1).cumsum(dim=-1) - 1  # (..., S)
+        freq = pos[..., None] * self.inv_freq  # (..., S, C/2)
+        sin, cos = freq.sin()[..., None, :], freq.cos()[..., None, :]  # (..., S, 1, C/2)
         x1, x2 = x.chunk(2, dim=-1)
         return torch.cat([x1 * cos - x2 * sin, x2 * cos + x1 * sin], dim=-1)
 
@@ -148,7 +156,7 @@ class Attention(nn.Module):
         q = q_normed
         scaling = self.sdpa.query_scaling
         if scaling is not None:
-            q = q * self.q_scale(scaling.factor(key_len).expand(*q.shape[:-2], 1, 1))
+            q = q * self.q_scale(scaling.factor(key_len) + zeros_shaped(q[..., :1, :1]))
             if isinstance(scaling, GatedLogScale):  # the gate reads the unscaled query
                 q = q * self.q_gate(1 + scaling.gate(q_normed).tanh())
         q = self.q(q)
@@ -213,6 +221,6 @@ class InducedTransformerBlock(nn.Module):
     def forward(self, query: Tensor, key_value: Tensor, key_mask: Tensor | None = None,
                 key_len: Tensor | None = None) -> Tensor:
         """query (..., Q, D), key_value (..., KV, D), key_mask broadcastable to (..., KV)."""
-        points = self.inducing_points.expand(*key_value.shape[:-2], *self.inducing_points.shape)
+        points = self.inducing_points + zeros_shaped(key_value[..., :1, :1])  # (..., M, D)
         induced = self.inducing_block(points, key_value, key_mask, key_len)  # (..., M, D)
         return self.output_block(query, induced)

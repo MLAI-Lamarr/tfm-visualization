@@ -6,6 +6,7 @@
 	// output) over every row, rows aligned, with arrows at the pinned row.
 	import { nr } from '#lib/numbering.ts';
 	import { afterAttention, flowColumns } from '#lib/flow.ts';
+	import { headCount } from '#lib/structure.ts';
 	import { heatmapSize } from '#lib/renderers/props.ts';
 	import { PER_HEAD, RENDERERS } from '#lib/renderers/index.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
@@ -28,7 +29,7 @@
 	const attention = $derived(
 		section && stage?.kind === 'attention_probs' ? [stage, ...afterAttention(section.stages, stage)] : null
 	);
-	const heads = $derived(structure.layers.heads);
+	const heads = $derived(headCount(section));
 	const perHead = $derived(qkv !== null || (!!stage && PER_HEAD.has(stage.kind)));
 	const BREAKDOWN_SCALE = 2.5;
 	/** three matrices side by side */

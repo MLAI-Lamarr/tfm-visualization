@@ -82,15 +82,21 @@ def preprocess(x: Tensor, train_size: int) -> Tensor:
     return log_clip(x, lower, upper).to(torch.float32)
 
 
+def kept_index(keep: Tensor) -> Tensor:
+    """(batch, F) bool -> (batch, F) int64: the original index of the j-th kept column, F where
+    there is none. The j-th kept column is the first whose running count of kept columns reaches j + 1."""
+    count = keep.long().cumsum(dim=-1)
+    target = torch.arange(keep.shape[-1], device=keep.device)
+    return (count[:, None, :] <= target[None, :, None]).sum(dim=-1)
+
+
 def compact(x: Tensor, keep: Tensor) -> Tensor:
-    """Moves the kept columns of x (batch, rows, F) to the front, in order; the rest becomes 0.
-    The j-th kept column is the first column whose running count of kept columns reaches j + 1."""
+    """Moves the kept columns of x (batch, rows, F) to the front, in order; the rest becomes 0."""
     F = x.shape[-1]
-    count = keep.long().cumsum(dim=-1)  # (B, F)
-    target = torch.arange(F, device=x.device)
-    source = (count[:, None, :] <= target[None, :, None]).sum(dim=-1)  # (B, F): index of kept column j
+    source = kept_index(keep)
     valid = source < F
-    gathered = x.gather(-1, source.clamp(max=F - 1)[:, None, :].expand_as(x))
+    index = source.clamp(max=F - 1)[:, None, :] + x.isnan().long() * 0  # (B, R, F); not expand_as: see zeros_shaped
+    gathered = x.gather(-1, index)
     return torch.where(valid[:, None, :], gathered, 0.0)
 
 

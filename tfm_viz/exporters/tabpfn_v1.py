@@ -123,8 +123,8 @@ def structure(num_heads: int, max_features: int, max_classes: int) -> dict:
         "inputs": {"x": "features", "y": "labels", "train_size": "train_size",
                    "num_classes": "num_classes", "layer_weights": "default_layer_weights"},
         "limits": {"max_features": max_features, "max_classes": max_classes},
-        "layers": {"count": NUM_LAYERS, "heads": num_heads,
-                   "accuracy": "layer_{layer}_probe_accuracy", "probs": "layer_{layer}_probe_probs"},
+        "logit_lens": {"section": "layer", "source": "trained",
+                       "accuracy": "layer_{layer}_probe_accuracy", "probs": "layer_{layer}_probe_probs"},
         "final": {"probs": "final_probs", "pred": "final_pred", "accuracy": "final_accuracy"},
         "sections": [
             {"id": "preprocess", "title": "Preprocessing", "role": "preprocessing", "per_layer": False, "stages": [
@@ -141,7 +141,8 @@ def structure(num_heads: int, max_features: int, max_classes: int) -> dict:
                 stage("embedding", "Embedding", "embedding", "row_vectors", "x · W_x + y · W_y (train rows only)",
                       inputs={"from": SECTION_INPUT}),
             ]},
-            {"id": "layer", "title": "Layer", "role": "layer", "per_layer": True, "stages": [
+            {"id": "layer", "title": "Layer", "role": "layer", "per_layer": True,
+             "layers": {"count": NUM_LAYERS, "heads": num_heads}, "stages": [
                 stage("q", "Query", "layer_{layer}_attn_q", "query", "Q = x · W_Q",
                       inputs={"from": SECTION_INPUT}, part="Attention"),
                 stage("k", "Key", "layer_{layer}_attn_k", "key", "K = x · W_K",

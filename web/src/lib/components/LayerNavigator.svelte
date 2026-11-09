@@ -10,6 +10,7 @@
 	import { theme } from '#lib/viz/theme.svelte.ts';
 	import { TRAIN_ROW_NOTE } from '#lib/renderers/props.ts';
 	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
+	import { logitLens } from '#lib/structure.ts';
 
 	let { app }: { app: App } = $props();
 
@@ -21,12 +22,13 @@
 	const label = $derived(app.labels[row]);
 	const train = $derived(row < app.result!.trainSize);
 
+	const lens = $derived(logitLens(structure));
 	const columns = $derived([
-		...Array.from({ length: structure.layers.count }, (_, l) => ({
+		...Array.from({ length: lens?.count ?? 0 }, (_, l) => ({
 			layer: l as number | null,
 			name: `L${nr(l)}`,
-			probs: outputs[fill(structure.layers.probs, l)],
-			accuracy: at(outputs[fill(structure.layers.accuracy, l)], 0)
+			probs: outputs[fill(lens!.lens.probs, l)],
+			accuracy: at(outputs[fill(lens!.lens.accuracy, l)], 0)
 		})),
 		{ layer: null, name: 'Out', probs: outputs[structure.final.probs], accuracy: at(outputs[structure.final.accuracy], 0) }
 	]);

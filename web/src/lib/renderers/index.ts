@@ -19,7 +19,20 @@ export const RENDERERS: Record<Kind, Component<RendererProps>> = {
 	attention_scores: AttentionMatrix,
 	attention_probs: AttentionMatrix,
 	attention_context: HeadMatrix,
-	add_norm: RowMatrix
+	add_norm: RowMatrix,
+	// Kinds of Kumo Tabular's graph. Until their renderers exist they fall back to RowMatrix, which
+	// cannot show them; the app does not open that model yet (no model picker).
+	residual_add: RowMatrix,
+	head_scalars: RowMatrix,
+	cell_vectors: RowMatrix,
+	cell_head_vectors: RowMatrix,
+	token_vectors: RowMatrix,
+	token_head_vectors: RowMatrix,
+	token_attention: RowMatrix,
+	point_vectors: RowMatrix,
+	point_head_vectors: RowMatrix,
+	point_row_attention: RowMatrix,
+	row_point_attention: RowMatrix
 };
 
 /** Kinds with a heads axis, shown one head at a time; consecutive stages of these kinds share the head pager. */

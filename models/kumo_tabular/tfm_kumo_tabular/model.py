@@ -29,7 +29,8 @@ Module and parameter names match upstream, so the checkpoint loads with strict=T
 import torch
 from torch import Tensor, nn
 
-from .layers import GatedLogScale, InducedTransformerBlock, LogScale, RMSNorm, RotaryEmbedding, TransformerBlock
+from .layers import (GatedLogScale, InducedTransformerBlock, LogScale, RMSNorm, RotaryEmbedding, TransformerBlock,
+                     zeros_shaped)
 
 # Released configs (upstream MODEL_KWARGS); only "small" is exported for now.
 CONFIGS = {
@@ -84,7 +85,7 @@ class CellEmbedding(nn.Module):
         mean = self.impute_mean(torch.where(count > 0, mean, 0.0))
         x = torch.where(missing, mean, x)
 
-        index = self.group_index(num_columns, C).flatten(1)[:, None, :].expand(B, R, C * self.group_size)
+        index = self.group_index(num_columns, C).flatten(1)[:, None, :] + zeros_shaped(x[..., :1], torch.long)
         grouped = self.grouped(x.gather(-1, index).unflatten(-1, (C, self.group_size)))
         missing = self.missing(missing.gather(-1, index).unflatten(-1, (C, self.group_size)))
 
@@ -135,7 +136,7 @@ class RowEmbedding(nn.Module):
         label = self.y_emb(y.clamp(min=0).long())[..., None, :] * train[None, :, None, None]
         cells = self.cells(cells + self.label(label))
 
-        readout = self.readout_token.expand(B, R, K, self.channels)
+        readout = self.readout_token + zeros_shaped(x[..., :1, None])  # (B, R, K, D)
         token_mask = torch.arange(K + C, device=x.device) < (K + num_columns)[:, None, None]  # (B, 1, K + C)
         token_len = (K + num_columns)[:, None]  # (B, 1)
         for i, (col_block, row_block) in enumerate(zip(self.col_blocks, self.row_blocks)):

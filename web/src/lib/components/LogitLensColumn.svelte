@@ -13,6 +13,7 @@
 	import { TRAIN_ROW_NOTE } from '#lib/renderers/props.ts';
 	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
 	import type { Section } from '#lib/types.ts';
+	import { logitLens } from '#lib/structure.ts';
 
 	let { app, section }: { app: App; section: Section } = $props();
 
@@ -24,12 +25,14 @@
 	const structure = $derived(app.manifest!.structure);
 	const outputs = $derived(app.result!.outputs);
 	const classes = $derived(app.dataset!.class_names);
+	const lens = $derived(logitLens(structure));
+	const count = $derived(lens?.count ?? 0);
 	const columns = $derived([
-		...Array.from({ length: structure.layers.count }, (_, l) => ({
+		...Array.from({ length: count }, (_, l) => ({
 			layer: l as number | null,
 			name: `Layer ${nr(l)} probe`,
-			probs: outputs[fill(structure.layers.probs, l)],
-			accuracy: at(outputs[fill(structure.layers.accuracy, l)], 0)
+			probs: outputs[fill(lens!.lens.probs, l)],
+			accuracy: at(outputs[fill(lens!.lens.accuracy, l)], 0)
 		})),
 		{ layer: null, name: 'Final decoder', probs: outputs[structure.final.probs], accuracy: at(outputs[structure.final.accuracy], 0) }
 	]);
@@ -78,8 +81,8 @@
 </script>
 
 <div class="column" data-col="logit-lens">
-	<div class="title" title="Each layer's probe prediction per row (L1 … L{structure.layers.count}), then the final output">
-		<span>L1 … L{structure.layers.count} · Out</span>
+	<div class="title" title="Each layer's probe prediction per row (L1 … L{count}), then the final output">
+		<span>L1 … L{count} · Out</span>
 	</div>
 	{#each blocks(app.rowLines) as b}
 		{#if b.kind === 'space'}

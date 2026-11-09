@@ -10,12 +10,17 @@ from tfm_kumo_tabular.loader import CHECKPOINTS, IGNORED_KEYS, download_checkpoi
 from tfm_kumo_tabular.preprocessing import Preprocessor, preprocess
 
 from tfm_viz import FIXTURES_DIR
-from tfm_viz.exporters.kumo_tabular import CHECKPOINT
+from tfm_viz.exporters import kumo_tabular
+from tfm_viz.exporters.kumo_tabular import CHECKPOINT, ICL_LAYERS as GRAPH_ICL_LAYERS, OUTPUT_NAMES, KumoGraph
 
 ATOL = 1e-4  # logits, probabilities, attention maps
 # The pre-norm residual stream grows (|x| up to ~20) and float32 rounding differs between the hand-written
 # attention and upstream's scaled_dot_product_attention, so stream tensors get a scale-aware tolerance.
 STREAM_ATOL, STREAM_RTOL = 1e-4, 1e-5
+# ONNX vs torch: onnxruntime's and torch's float32 kernels drift apart through the large pre-norm stream, and
+# the per-head RMSNorm rescales that drift in late ICL keys (|k| < 4, measured up to 1.2e-4 beyond 3e-5·max|t|),
+# so v1's 1e-4 + 1e-5·max|t| becomes 3e-4 + 3e-5·max|t|. Probabilities agree to ~3e-5 and are held to 1e-4.
+ONNX_ATOL, ONNX_RTOL = 3e-4, 3e-5
 REFERENCE = np.load(FIXTURES_DIR / "kumo_tabular_reference.npz")
 RUNS = list(REFERENCE["runs"])
 MEMBERS = [(run, b) for run in RUNS for b in range(REFERENCE[f"{run}__x_raw"].shape[0])]
@@ -227,3 +232,119 @@ def test_dropped_column_changes_nothing(model):
     padded = np.concatenate([x[:, :, :5], np.full(x.shape[:2] + (1,), 3.0, np.float32), x[:, :, 5:]], axis=-1)
     padded[:, t:, 5] = 9.0  # test values differ, the train rows decide
     close(pipeline(model, padded, y, t), pipeline(model, x, y, t), atol=1e-5)
+
+
+# --- the exported graph -------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def graph(model) -> KumoGraph:
+    return KumoGraph(model).eval()
+
+
+def graph_inputs(run: str, y: np.ndarray | None = None) -> dict[str, torch.Tensor]:
+    """The graph's (rows, batch, ...) inputs for a fixture run."""
+    y = ref(run, "y").T if y is None else y
+    return {"x": torch.from_numpy(ref(run, "x_raw").transpose(1, 0, 2).copy()),
+            "y": torch.from_numpy(y.astype(np.float32)), "train_size": torch.tensor(train_size(run)),
+            "num_classes": torch.tensor(int(ref(run, "y").max()) + 1)}
+
+
+def run_graph(graph, inputs: dict[str, torch.Tensor]) -> dict[str, np.ndarray]:
+    with torch.no_grad():
+        return {k: v.numpy() for k, v in zip(OUTPUT_NAMES, graph(*inputs.values()))}
+
+
+@pytest.mark.parametrize("run", RUNS)
+def test_graph_from_raw_features(graph, run):
+    """Upstream's probabilities from raw features; the readout, the logit lens and accuracy."""
+    t, out = train_size(run), run_graph(graph, graph_inputs(run))
+    y, k = ref(run, "y").T, int(ref(run, "y").max()) + 1
+    for b in range(y.shape[1]):
+        close(out["final_probs"][t:, b, :k], ref(run, "probs", b))
+    assert np.all(out["final_probs"][..., k:] == 0)
+    for prefix in [f"layer_{l}_probe" for l in range(GRAPH_ICL_LAYERS)] + ["final"]:
+        expected = torch.from_numpy(out[f"{prefix}_logits"][..., :k]).softmax(-1).numpy()
+        close(out[f"{prefix}_probs"][..., :k], expected, atol=1e-6)
+        np.testing.assert_array_equal(out[f"{prefix}_pred"], expected.argmax(-1))
+        close(out[f"{prefix}_accuracy"], (expected[t:].argmax(-1) == y[t:]).mean(axis=0), atol=1e-6)
+    # the raw logit lens of the last layer is the model's own prediction
+    np.testing.assert_array_equal(out[f"layer_{GRAPH_ICL_LAYERS - 1}_probe_logits"], out["final_logits"])
+
+
+def test_graph_ignores_test_labels(graph):
+    inputs = graph_inputs("iris")
+    t = int(inputs["train_size"])
+    out = run_graph(graph, inputs)
+    inputs["y"] = inputs["y"].clone()
+    inputs["y"][t:] = -1
+    unknown = run_graph(graph, inputs)
+    np.testing.assert_array_equal(unknown["final_logits"], out["final_logits"])
+    assert np.isnan(unknown["final_accuracy"]).all()
+
+
+def test_graph_cell_features(graph):
+    """Each cell's original features: groups c, c+1, c+3 (circular) over the kept features."""
+    out = run_graph(graph, graph_inputs("wine_nan"))
+    for b in range(2):
+        kept = np.flatnonzero(out["preprocess_used_features"][b])
+        n = len(kept)
+        assert out["preprocess_num_columns"][b] == n == ref("wine_nan", "x", b).shape[1]
+        expected = np.full((out["embedding_cell_features"].shape[1], 3), -1)
+        for c in range(n):
+            expected[c] = kept[[(c + s) % n for s in (0, 1, 3)]]
+        np.testing.assert_array_equal(out["embedding_cell_features"][b], expected)
+
+
+def test_graph_hooks_match_model(graph, hooks):
+    """The graph's outputs are the model's hook points, reordered rows first."""
+    out = run_graph(graph, graph_inputs("wine"))
+    h = hooks["wine", 0]
+    # the graph preprocesses in float32 itself (the hooks ran on upstream's float64 result)
+    close_stream(out["encoder_2_col_output"][:, 0], h["row_embedding.col_output.2"].transpose(1, 0, 2))
+    close(out["encoder_1_row_probs"][:, 0], h["row_embedding.row_blocks.1.attn.probs"])
+    close(out["encoder_0_col_inducing_probs"][0], h["row_embedding.col_blocks.0.inducing_block.attn.probs"])
+    close(out["layer_4_attn_q_scale"][0], h["icl_block.layers.4.attn.q_scale"][:, 0, 0], atol=1e-6)
+    close(out["encoder_3_row_q_scale"][0], h["row_embedding.row_blocks.3.attn.q_scale"][0, :, 0, 0], atol=1e-6)
+    close_stream(out["layer_7_output"][:, 0], h["icl_block.layers.7.output"])
+
+
+@pytest.fixture(scope="module")
+def onnx_session(tmp_path_factory):
+    ort = pytest.importorskip("onnxruntime")
+    spec = kumo_tabular.build()
+    path = tmp_path_factory.mktemp("onnx") / "kumo_tabular.onnx"
+    with torch.no_grad():
+        torch.onnx.export(spec.module, tuple(spec.sample_inputs.values()), path,
+                          input_names=spec.input_names, output_names=spec.output_names,
+                          dynamic_axes=spec.dynamic_axes, opset_version=17, dynamo=False)
+    return ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+
+
+@pytest.mark.parametrize("dataset,rows,train_size,batch,features",
+                         [("iris", 60, 50, 1, 4), ("wine", 45, 20, 2, 12), ("breast_cancer", 80, 60, 1, 7)])
+def test_onnx_matches_torch(onnx_session, graph, dataset, rows, train_size, batch, features):
+    inputs = kumo_tabular.sample_inputs(rows=rows, train_size=train_size, batch=batch, seed=7, dataset=dataset)
+    inputs["x"] = inputs["x"][..., :features].contiguous()
+    assert_onnx_matches_torch(onnx_session, graph, inputs)
+
+
+def test_onnx_matches_torch_with_dropped_columns(onnx_session, graph):
+    """NaNs and members that keep different numbers of features (the wine_nan reference run)."""
+    inputs = graph_inputs("wine_nan")
+    assert np.isnan(inputs["x"].numpy()).any()
+    assert_onnx_matches_torch(onnx_session, graph, inputs)
+
+
+def assert_onnx_matches_torch(onnx_session, graph, inputs: dict[str, torch.Tensor]) -> None:
+    expected = run_graph(graph, inputs)
+    got = onnx_session.run(OUTPUT_NAMES, {k: v.numpy() for k, v in inputs.items()})
+    for name, a in zip(OUTPUT_NAMES, got):
+        b = expected[name]
+        if name.endswith("_probs"):
+            close(a, b, atol=1e-4)
+        assert a.shape == b.shape, name
+        if a.dtype.kind in "bi":  # used_features, num_columns, cell_features, pred
+            np.testing.assert_array_equal(a, b, err_msg=name)
+            continue
+        np.testing.assert_allclose(a, b, atol=ONNX_ATOL + ONNX_RTOL * np.nanmax(np.abs(b), initial=0), rtol=0,
+                                   err_msg=name)

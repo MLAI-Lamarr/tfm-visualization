@@ -60,7 +60,8 @@ def main() -> None:
     datasets_dir.mkdir(parents=True)
     for name, spec in specs.items():
         (datasets_dir / f"{name}.json").write_text(json.dumps(preset(spec), ensure_ascii=False, allow_nan=False))
-    published = sorted(p.name for p in (DATA_DIR / "models").iterdir() if p.is_dir())
+    # REGISTRY order: the web app opens the first model
+    published = [m for m in REGISTRY if (DATA_DIR / "models" / m).is_dir()]
     index = {"models": published, "datasets": [index_entry(s) for s in specs.values()]}
     (DATA_DIR / "index.json").write_text(json.dumps(index, ensure_ascii=False))
     print(f"datasets: {', '.join(specs)}")

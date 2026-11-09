@@ -12,6 +12,7 @@ import type { Section, Stage, Structure, Tensors } from '#lib/types.ts';
 import type { ScaleKind } from '#lib/viz/colors.ts';
 import { robustMax } from '#lib/viz/domain.ts';
 import { nr } from '#lib/numbering.ts';
+import { layerCount, logitLens } from '#lib/structure.ts';
 
 /** A stage (or a Q / K / V column, by its column id) of a section, or a layer's logit-lens probe */
 export type RowTarget =
@@ -180,7 +181,7 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 			terms = [stageTerm(section, section.stages.at(-1)!, layer - 1)];
 		} else if (index > 0) {
 			const previous = sections[index - 1];
-			terms = [stageTerm(previous, previous.stages.at(-1)!, previous.per_layer ? structure.layers.count - 1 : null)];
+			terms = [stageTerm(previous, previous.stages.at(-1)!, previous.per_layer ? layerCount(previous) - 1 : null)];
 		} else {
 			terms = [rawTerm()];
 		}
@@ -200,7 +201,9 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 		const prediction = sections.find((s) => s.role === 'prediction');
 		const final = prediction?.stages.at(-1);
 		if (!prediction || !final) return undefined;
-		const { count, probs, accuracy } = structure.layers;
+		const lensInfo = logitLens(structure);
+		const count = lensInfo?.count ?? 0;
+		const { probs, accuracy } = lensInfo?.lens ?? { probs: '', accuracy: '' };
 		const pred = outputs[structure.final.pred];
 		const columns: ReadoutColumn[] = [
 			...Array.from({ length: count }, (_, l) => ({
@@ -226,10 +229,10 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 	}
 
 	if (target.kind === 'probe') {
-		const index = sections.findIndex((s) => s.per_layer);
-		if (index < 0) return null;
-		const section = sections[index];
-		const probs = outputs[fill(structure.layers.probs, target.layer)];
+		const lensInfo = logitLens(structure);
+		if (!lensInfo) return null;
+		const section = lensInfo.section;
+		const probs = outputs[fill(lensInfo.lens.probs, target.layer)];
 		return {
 			title: `Logit lens · layer ${nr(target.layer)} probe`,
 			inputs: [stageTerm(section, section.stages.at(-1)!, target.layer)],

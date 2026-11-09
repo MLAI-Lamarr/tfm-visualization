@@ -11,6 +11,7 @@
 	import { PER_HEAD } from '#lib/renderers/index.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import type { Section, Stage } from '#lib/types.ts';
+	import { headCount, layerCount } from '#lib/structure.ts';
 	import { SECTION_VIEW } from '#lib/view.ts';
 	import LogitLensColumn from './LogitLensColumn.svelte';
 	import QkvColumn from './QkvColumn.svelte';
@@ -98,8 +99,8 @@
 		{#if section.per_layer}
 			<div class="pager">
 				<button aria-label="Previous layer" disabled={app.layer === 0} onclick={() => (app.layer -= 1)}>‹</button>
-				<span data-testid="layer">Layer {nr(app.layer)} / {structure.layers.count}</span>
-				<button aria-label="Next layer" disabled={app.layer === structure.layers.count - 1}
+				<span data-testid="layer">Layer {nr(app.layer)} / {layerCount(section)}</span>
+				<button aria-label="Next layer" disabled={app.layer === layerCount(section) - 1}
 					onclick={() => (app.layer += 1)}>›</button>
 			</div>
 		{/if}
@@ -112,8 +113,8 @@
 					{#if part.perHead}
 						<span class="pager">
 							<button aria-label="Previous head" disabled={app.head === 0} onclick={() => (app.head -= 1)}>‹</button>
-							<span data-testid="head">Head {nr(app.head)} / {structure.layers.heads}</span>
-							<button aria-label="Next head" disabled={app.head === structure.layers.heads - 1}
+							<span data-testid="head">Head {nr(app.head)} / {headCount(section)}</span>
+							<button aria-label="Next head" disabled={app.head === headCount(section) - 1}
 								onclick={() => (app.head += 1)}>›</button>
 						</span>
 					{/if}
