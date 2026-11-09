@@ -9,9 +9,11 @@ uv is installed at `~/.local/bin/uv`. Python 3.12, CPU-only torch (no GPU on thi
 ```bash
 uv sync                                                    # creates .venv/ (PyCharm interpreter path)
 uv run python scripts/download_weights.py tabpfn_v1        # base checkpoint -> weights/tabpfn_v1/
+uv run python scripts/download_weights.py kumo_tabular     # small classifier (HF nvidia/Kumo-Tabular v1.0.1) -> weights/kumo_tabular/
 uv run python scripts/export_onnx.py --model tabpfn_v1 --check
 uv run pytest                                              # parity tests: trimmed model vs reference fixture, ONNX vs torch
 uv run python scripts/make_reference.py                    # regenerate tests/fixtures/tabpfn_v1_reference.npz
+uv run python scripts/make_reference_kumo_tabular.py       # regenerate tests/fixtures/kumo_tabular_reference.npz (upstream sdm)
 uv run python scripts/publish_web.py                       # exports + dataset presets -> web/static/data/
 cd web && npm install && npm run dev                       # frontend on localhost (needs publish_web.py first)
 uv run python scripts/make_dataset_golden.py              # regenerate tests/fixtures/datasets_golden.json (TS sampler parity)
@@ -38,6 +40,7 @@ Each model is a **trimmed copy of its original inference code**, not the full up
 - `pyproject.toml`: root project `tfm-viz` (package `tfm_viz`) and the **uv workspace**.
   - Members: `models/*`.
   - torch comes from the explicit `pytorch-cpu` index.
+  - Dependency group `reference` (installed by default): upstream code the reference fixtures run, never imported by `tfm_viz` or `models/`. Kumo Tabular's is `structured-data-models` pinned to GitHub commit 30564cd (PyPI 0.2.1 predates the recipe and mask path ported here).
 - `models/<model>/`: one trimmed model per directory, each a workspace member with its own `pyproject.toml`. The package is named `tfm_<model>` (`import tfm_tabpfn_v1`), so it never shadows the upstream package, which make_reference.py imports alongside it.
 - `weights/<model>/`: base checkpoint, plus per-layer probe decoders in `decoder/decoder_layer_{k}.pth`. Gitignored.
 - `tfm_viz/`:
