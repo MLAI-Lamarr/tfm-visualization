@@ -5,8 +5,10 @@
 	// live, and Import is enabled once the dataset can be drawn. Opened by "Import CSV", a file
 	// dropped on the page, or "Edit" on an imported dataset.
 	import { DatasetError, isMissing, parseCsv, readHeader, strip, toNumber } from '#lib/datasets/csv.ts';
+	import { defaultOptions, optionsSpec, specOptions } from '#lib/datasets/options.ts';
 	import { importedDataset, type CsvSpec } from '#lib/datasets/spec.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
+	import SpecOptions from './SpecOptions.svelte';
 
 	let { app }: { app: App } = $props();
 
@@ -26,13 +28,7 @@
 	let title = $state('');
 	let target = $state('');
 	let excluded = $state<string[]>([]);
-	let rows = $state<number | ''>('');
-	let trainSize = $state<number | ''>('');
-	let samples = $state<number | ''>('');
-	let seed = $state<number | ''>('');
-	let balanced = $state(false);
-	let labelNoise = $state(0);
-	let missing = $state(0);
+	let options = $state(defaultOptions());
 	let saving = $state(false);
 
 	$effect(() => {
@@ -48,13 +44,7 @@
 				title = spec.title;
 				target = spec.target ?? '';
 				excluded = [...(spec.exclude ?? [])];
-				rows = spec.rows ?? '';
-				trainSize = spec.train_size ?? '';
-				samples = spec.samples ?? '';
-				seed = spec.seed ?? '';
-				balanced = spec.balanced ?? false;
-				labelNoise = spec.label_noise ?? 0;
-				missing = spec.missing ?? 0;
+				options = specOptions(spec);
 			} else if (request.file) {
 				void readFile(request.file);
 			}
@@ -66,9 +56,7 @@
 		fileName = text = fileError = id = title = target = '';
 		created = 0;
 		excluded = [];
-		rows = trainSize = samples = seed = '';
-		balanced = false;
-		labelNoise = missing = 0;
+		options = defaultOptions();
 	}
 
 	async function readFile(file: File) {
@@ -115,16 +103,9 @@
 	const textColumns = $derived(columns.filter((c) => c.texts > 0 && c.name !== targetName).map((c) => c.name));
 
 	const spec = $derived.by((): CsvSpec => {
-		const s: CsvSpec = { source: 'csv', title: title.trim() || fileName || 'Imported' };
+		const s: CsvSpec = { source: 'csv', title: title.trim() || fileName || 'Imported', ...optionsSpec(options) };
 		if (target) s.target = target;
 		if (excluded.length) s.exclude = header.filter((h) => excluded.includes(h));
-		if (rows !== '') s.rows = rows;
-		if (trainSize !== '') s.train_size = trainSize;
-		if (samples !== '') s.samples = samples;
-		if (seed !== '') s.seed = seed;
-		if (balanced) s.balanced = true;
-		if (labelNoise > 0) s.label_noise = labelNoise;
-		if (missing > 0) s.missing = missing;
 		return s;
 	});
 
@@ -155,7 +136,7 @@
 		if (!result.dataset) return;
 		saving = true;
 		try {
-			await app.saveImport({ id: id || crypto.randomUUID(), fileName, text, spec, created: created || Date.now() });
+			await app.saveStored({ kind: 'imported', id: id || crypto.randomUUID(), fileName, text, spec, created: created || Date.now() });
 		} catch (e) {
 			fileError = `Could not store the dataset in this browser: ${e instanceof Error ? e.message : e}`;
 		} finally {
@@ -169,8 +150,6 @@
 		if (file) void readFile(file);
 	}
 
-	const number = (v: string): number | '' => (v.trim() === '' ? '' : Number(v));
-	const percent = (v: number) => `${Math.round(v * 100)} %`;
 </script>
 
 <dialog bind:this={dialog} onclose={() => (app.importing = null)} aria-labelledby="import-title" data-testid="import-dialog">
@@ -240,23 +219,8 @@
 			{#if textColumns.some((c) => !excluded.includes(c))}
 				<button onclick={() => (excluded = [...new Set([...excluded, ...textColumns])])}>Exclude text columns</button>
 			{/if}
-			<label>Rows <input type="number" min="2" placeholder={result.dataset ? String(result.dataset.samples[0].rows.length) : ''}
-				value={rows} oninput={(e) => (rows = number(e.currentTarget.value))} /></label>
-			<label>Train rows <input type="number" min="1" placeholder={result.dataset ? String(result.dataset.train_size) : ''}
-				value={trainSize} oninput={(e) => (trainSize = number(e.currentTarget.value))} /></label>
-			<label class="check"><input type="checkbox" bind:checked={balanced} /> Balanced classes</label>
 		</div>
-		<details>
-			<summary>More options</summary>
-			<div class="form">
-				<label>Label noise <input type="range" min="0" max="0.5" step="0.05" bind:value={labelNoise} /> {percent(labelNoise)}</label>
-				<label>Extra missing <input type="range" min="0" max="0.5" step="0.05" bind:value={missing} /> {percent(missing)}</label>
-				<label>Samples <input type="number" min="1" placeholder="20" value={samples}
-					oninput={(e) => (samples = number(e.currentTarget.value))} /></label>
-				<label>Seed <input type="number" min="0" placeholder="0" value={seed}
-					oninput={(e) => (seed = number(e.currentTarget.value))} /></label>
-			</div>
-		</details>
+		<SpecOptions bind:options defaults={{ rows: result.dataset?.samples[0].rows.length, trainSize: result.dataset?.train_size }} />
 	{/if}
 
 	{#if result.error}<p class="error" role="alert" data-testid="import-error">{result.error}</p>{/if}
@@ -362,12 +326,6 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-	}
-	.form input[type='number'] {
-		width: 6em;
-	}
-	details {
-		margin-top: 10px;
 	}
 	.error {
 		color: var(--danger);

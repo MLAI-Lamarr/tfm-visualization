@@ -35,8 +35,13 @@ TOKEN = re.compile(r"\s*(?:(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|(
 
 
 class ExprError(ValueError):
-    def __init__(self, message: str, position: int | None = None):
+    """`code` and `position` (0-based, None for errors while evaluating) are what the shared cases
+    in tests/fixtures/expr_cases.json compare with the TypeScript port."""
+
+    def __init__(self, code: str, message: str, position: int | None = None):
         super().__init__(message if position is None else f"{message} (at character {position + 1})")
+        self.code = code
+        self.position = position
 
 
 def _nan_safe(f: Callable[[float], float]) -> Callable[[float], float]:
@@ -85,7 +90,7 @@ def _extreme(pick: Callable[..., float]) -> Callable[..., float]:
 def bin_index(value: float, *edges: float) -> float:
     """The number of edges <= value (numpy.digitize): bin(v, a, b) is 0 below a, 1 in [a, b), 2 from b."""
     if any(b <= a for a, b in zip(edges, edges[1:])):
-        raise ExprError(f"bin: edges must increase, got {list(edges)}")
+        raise ExprError("bin_edges", f"bin: edges must increase, got {list(edges)}")
     if math.isnan(value):
         return math.nan
     return float(sum(value >= e for e in edges))
@@ -93,13 +98,13 @@ def bin_index(value: float, *edges: float) -> float:
 
 def _integer(rng: Rng, low: float, high: float) -> float:
     if not (float(low).is_integer() and float(high).is_integer()) or high < low:
-        raise ExprError(f"integer({low}, {high}): bounds must be integers with low <= high")
+        raise ExprError("bad_integer", f"integer({low}, {high}): bounds must be integers with low <= high")
     return float(rng.integer(int(low), int(high)))
 
 
 def _check_range(name: str, low: float, high: float) -> None:
     if not high >= low:
-        raise ExprError(f"{name}({low}, {high}): needs low <= high")
+        raise ExprError("bad_range", f"{name}({low}, {high}): needs low <= high")
 
 
 def _uniform(rng: Rng, low: float, high: float) -> float:
@@ -109,7 +114,7 @@ def _uniform(rng: Rng, low: float, high: float) -> float:
 
 def _normal(rng: Rng, mean: float, std: float) -> float:
     if not std >= 0:
-        raise ExprError(f"normal({mean}, {std}): std must be >= 0")
+        raise ExprError("bad_std", f"normal({mean}, {std}): std must be >= 0")
     return rng.normal(mean, std)
 
 
@@ -158,7 +163,7 @@ def tokenize(source: str) -> list[tuple[str, str, int]]:
         match = TOKEN.match(source, pos)
         if not match:
             start = len(source) - len(source[pos:].lstrip())
-            raise ExprError(f"unexpected character {source[start]!r}", start)
+            raise ExprError("unexpected_char", f"unexpected character {source[start]!r}", start)
         number, name, op = match.groups()
         start = match.start(match.lastindex)
         tokens.append(("number" if number else "name" if name else "op", number or name or op, start))
@@ -185,7 +190,7 @@ class _Parser:
     def expect(self, text: str) -> None:
         kind, got, pos = self.take()
         if got != text or kind == "number":
-            raise ExprError(f"expected {text!r}, got {got or 'the end'!r}", pos)
+            raise ExprError("expected", f"expected {text!r}, got {got or 'the end'!r}", pos)
 
     def at(self, *texts: str) -> bool:
         kind, text, _ = self.peek()
@@ -203,7 +208,7 @@ class _Parser:
         result = self.or_()
         kind, text, pos = self.peek()
         if kind != "end":
-            raise ExprError(f"unexpected {text!r}", pos)
+            raise ExprError("unexpected", f"unexpected {text!r}", pos)
         return result
 
     def or_(self) -> Compiled:
@@ -228,7 +233,7 @@ class _Parser:
             f = BINARY[self.take()[1]]
             right = self.add()
             if self.at(*COMPARISONS):
-                raise ExprError("comparisons don't chain; use 'and'", self.peek()[2])
+                raise ExprError("chained_comparison", "comparisons don't chain; use 'and'", self.peek()[2])
             return lambda env, rng: f(left(env, rng), right(env, rng))
         return left
 
@@ -263,7 +268,7 @@ class _Parser:
             self.expect(")")
             return inner
         if kind != "name":
-            raise ExprError(f"unexpected {text or 'end'!r}", pos)
+            raise ExprError("unexpected", f"unexpected {text or 'end'!r}", pos)
         if text in ("true", "false"):
             value = float(text == "true")
             return lambda env, rng: value
@@ -273,16 +278,16 @@ class _Parser:
         if text in FUNCTIONS or text in RANDOM:
             return self.call(text, pos)
         if text in KEYWORDS:
-            raise ExprError(f"unexpected {text!r}", pos)
+            raise ExprError("unexpected", f"unexpected {text!r}", pos)
         if text not in self.variables:
             known = ", ".join(sorted(self.variables)) or "none"
-            raise ExprError(f"unknown name {text!r} (known: {known})", pos)
+            raise ExprError("unknown_name", f"unknown name {text!r} (known: {known})", pos)
         self.used.add(text)
         return lambda env, rng: env[text]
 
     def call(self, name: str, pos: int) -> Compiled:
         if not self.at("("):
-            raise ExprError(f"{name} is a function: write {name}(...)", pos)
+            raise ExprError("not_called", f"{name} is a function: write {name}(...)", pos)
         self.take()
         args: list[Compiled] = []
         if not self.at(")"):
@@ -297,7 +302,7 @@ class _Parser:
             low, high, _ = FUNCTIONS[name]
         if len(args) < low or (high is not None and len(args) > high):
             wanted = f"{low}" if low == high else f"at least {low}" if high is None else f"{low} to {high}"
-            raise ExprError(f"{name} takes {wanted} arguments, got {len(args)}", pos)
+            raise ExprError("arity", f"{name} takes {wanted} arguments, got {len(args)}", pos)
         if name in RANDOM:
             draw = RANDOM[name]
             return lambda env, rng: draw(rng, *[a(env, rng) for a in args])

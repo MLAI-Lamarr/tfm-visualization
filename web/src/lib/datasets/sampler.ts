@@ -1,9 +1,11 @@
 /**
- * Draws a dataset's samples from a table, ported from tfm_viz/datasets/sampler.py (the order of
- * random draws is fixed there). Only table sources (CSV) so far: synthetic specs come with the
- * formula creator. sampler.test.ts compares with tests/fixtures/datasets_golden.json.
+ * Draws a dataset's samples, ported from tfm_viz/datasets/sampler.py (the order of random draws
+ * is fixed there): a stream of points per source (a table's rows, or synthetic features and
+ * label), then balancing, label noise, the split and missing cells. sampler.test.ts compares with
+ * tests/fixtures/datasets_golden.json.
  */
 import { DatasetError, type Table } from '#lib/datasets/csv.ts';
+import type { Expression } from '#lib/datasets/expr.ts';
 import { Rng } from '#lib/datasets/prng.ts';
 
 const MAX_ATTEMPTS = 100;
@@ -18,20 +20,64 @@ export interface SampleOptions {
 	missing: number;
 }
 
-type Point = [number[], number];
+export type Point = [number[], number];
 
-function* tablePoints(table: Table, rng: Rng): Generator<Point> {
-	const order = table.labels.map((_, i) => i);
-	for (let i = 0; i < order.length; i++) {
-		const j = i + rng.below(order.length - i);
-		[order[i], order[j]] = [order[j], order[i]];
-		yield [table.features[order[i]], table.labels[order[i]]];
-	}
+/** Where points come from: class names and a stream of points drawn with an rng */
+export interface Source {
+	classNames: string[];
+	points(rng: Rng): Generator<Point>;
 }
 
-function pool(table: Table, options: SampleOptions, rng: Rng): Point[] {
-	const k = table.classNames.length;
-	const stream = tablePoints(table, rng);
+export function tableSource(table: Table): Source {
+	return {
+		classNames: table.classNames,
+		*points(rng) {
+			const order = table.labels.map((_, i) => i);
+			for (let i = 0; i < order.length; i++) {
+				const j = i + rng.below(order.length - i);
+				[order[i], order[j]] = [order[j], order[i]];
+				yield [table.features[order[i]], table.labels[order[i]]];
+			}
+		}
+	};
+}
+
+const show = (env: Record<string, number>) =>
+	`{${Object.entries(env)
+		.map(([k, v]) => `${k}: ${v}`)
+		.join(', ')}}`;
+
+/** Per point every feature expression in order, then the label: its value is the class index */
+export function syntheticSource(features: [string, Expression][], label: Expression, classNames: string[]): Source {
+	const k = classNames.length;
+	return {
+		classNames,
+		*points(rng) {
+			for (;;) {
+				const env: Record<string, number> = {};
+				for (const [name, expression] of features) {
+					const value = expression.evaluate(env, rng);
+					if (!Number.isFinite(value)) {
+						throw new DatasetError('spec', `feature ${name} = ${expression.source} gave ${value} (at ${show(env)})`);
+					}
+					env[name] = value;
+				}
+				const y = label.evaluate(env, rng);
+				if (!(Number.isInteger(y) && y >= 0 && y < k)) {
+					throw new DatasetError(
+						'spec',
+						`label ${label.source} gave ${y} at ${show(env)}; it must be a class index 0..${k - 1} (classes: ${classNames.join(', ')})`
+					);
+				}
+				yield [Object.values(env), y];
+			}
+		}
+	};
+}
+
+function pool(source: Source, options: SampleOptions, rng: Rng): Point[] {
+	const k = source.classNames.length;
+	const stream = source.points(rng);
 	const points: Point[] = [];
 	if (!options.balanced) {
 		// pull exactly `rows` points: one more would consume a random draw
@@ -45,7 +91,7 @@ function pool(table: Table, options: SampleOptions, rng: Rng): Point[] {
 		}
 		return points;
 	}
-	const quota = table.classNames.map((_, c) => Math.floor(options.rows / k) + (c < options.rows % k ? 1 : 0));
+	const quota = source.classNames.map((_, c) => Math.floor(options.rows / k) + (c < options.rows % k ? 1 : 0));
 	const counts = quota.map(() => 0);
 	const limit = options.rows * DRAWS_PER_ROW;
 	let drawn = 0;
@@ -59,7 +105,7 @@ function pool(table: Table, options: SampleOptions, rng: Rng): Point[] {
 		}
 	}
 	const rare = quota
-		.flatMap((q, c) => (counts[c] < q ? [`'${table.classNames[c]}' (${counts[c]} of ${q})`] : []))
+		.flatMap((q, c) => (counts[c] < q ? [`'${source.classNames[c]}' (${counts[c]} of ${q})`] : []))
 		.join(', ');
 	throw new DatasetError('spec', `can't balance the classes: too rare after ${drawn} draws: ${rare}`);
 }
@@ -86,28 +132,28 @@ export function split(labels: number[], trainSize: number, rng: Rng): [number[],
 }
 
 /** One sample: rows (train first, NaN = missing) and class indices */
-export function drawSample(table: Table, options: SampleOptions, seed: number): { rows: number[][]; labels: number[] } {
-	const k = table.classNames.length;
+export function drawSample(source: Source, options: SampleOptions, seed: number): { rows: number[][]; labels: number[] } {
+	const k = source.classNames.length;
 	const rng = new Rng(seed);
 	let points: Point[] = [];
 	let labels: number[] = [];
 	let counts: number[] = [];
 	for (let attempt = 0; ; attempt++) {
 		if (attempt === MAX_ATTEMPTS) {
-			const rare = table.classNames.filter((_, c) => counts[c] < 2).map((n) => `'${n}'`).join(', ');
+			const rare = source.classNames.filter((_, c) => counts[c] < 2).map((n) => `'${n}'`).join(', ');
 			throw new DatasetError(
 				'spec',
 				`class ${rare} has fewer than 2 rows in ${MAX_ATTEMPTS} attempts; make it more likely, set balanced or use more rows`
 			);
 		}
-		points = pool(table, options, rng);
+		points = pool(source, options, rng);
 		labels = points.map(([, label]) => label);
 		if (options.labelNoise > 0) {
 			for (let i = 0; i < labels.length; i++) {
 				if (rng.next() < options.labelNoise) labels[i] = (labels[i] + 1 + rng.below(k - 1)) % k;
 			}
 		}
-		counts = table.classNames.map((_, c) => labels.filter((l) => l === c).length);
+		counts = source.classNames.map((_, c) => labels.filter((l) => l === c).length);
 		if (Math.min(...counts) >= 2) break;
 	}
 	const [train, test] = split(labels, options.trainSize, rng);

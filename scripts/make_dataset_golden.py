@@ -1,5 +1,7 @@
 """Golden samples for the TypeScript dataset code (web/src/lib/datasets/*.test.ts), drawn by the
-Python reference: PRNG draws, and csv specs over datasets/penguins.csv with every option.
+Python reference: PRNG draws, csv specs over datasets/penguins.csv with every option, and synthetic
+specs (the built-in ones from datasets/ plus SYNTHETIC: derived features, random draws inside
+expressions, every option).
 
     uv run python scripts/make_dataset_golden.py
 
@@ -25,6 +27,17 @@ CASES = {
     "all": {"balanced": True, "label_noise": 0.1, "missing": 0.1, "rows": 36, "train_size": 24, "seed": 4294967295 - 2},
     "target_last": {"target": "year", "exclude": ["species", "island", "sex"]},
 }
+SYNTHETIC = {
+    "derived": {"source": "synthetic", "title": "Derived",
+                "features": [{"name": "a", "value": "normal(0, 1)"}, {"name": "b", "value": "a * 2 + uniform(-0.5, 0.5)"},
+                             {"name": "c", "value": "integer(1, 4) + sin(a)"}],
+                "label": "bin(a + b + normal(0, 0.3), -1, 1)", "classes": ["low", "mid", "high"],
+                "label_noise": 0.1, "missing": 0.1, "seed": 9},
+    "balanced": {"source": "synthetic", "title": "Balanced",
+                 "features": [{"name": "x1", "value": "uniform(-1, 1)"}, {"name": "x2", "value": "exp(uniform(-2, 1))"}],
+                 "label": "x1 > 0.6 or x2 > 2.5", "classes": ["no", "yes"], "balanced": True, "rows": 40, "train_size": 30},
+}
+BUILT_IN = ["linear", "xor", "circle", "int_sum"]
 SEEDS = 3
 
 
@@ -43,8 +56,10 @@ def golden() -> dict:
                            "normal": [rng.normal(1, 2) for _ in range(4)],
                            "shuffle": rng.shuffle(list(range(10)))}
     cases = []
-    for name, options in CASES.items():
-        raw = BASE | options
+    specs = {name: BASE | options for name, options in CASES.items()}
+    specs |= {name: json.loads((ROOT / "datasets" / f"{name}.json").read_text(encoding="utf-8")) for name in BUILT_IN}
+    specs |= SYNTHETIC
+    for name, raw in specs.items():
         spec = parse_spec(name, raw, lambda _: text)
         samples = []
         for s in range(spec.seed, spec.seed + SEEDS):

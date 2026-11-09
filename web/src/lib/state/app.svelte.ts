@@ -1,12 +1,21 @@
 /**
  * App state: the input (a dataset preset's pre-drawn sample and the train/test split), the
  * model session and the latest outputs. Input mutators bump `version`; in live mode a change
- * reruns the model after a short debounce. Imported CSV datasets live in IndexedDB
- * (#lib/datasets/store.ts) and are listed after the published ones.
+ * reruns the model after a short debounce. Datasets kept in this browser (imported CSV files and
+ * datasets made with the formula creator) live in IndexedDB (#lib/datasets/store.ts) and are
+ * listed after the published ones.
  */
 import { loadDataset, loadIndex, loadManifest, modelUrl } from '#lib/data.ts';
-import { importedDataset, importedId, importedName } from '#lib/datasets/spec.ts';
-import { deleteImport, getImport, listImports, putImport, type StoredImport } from '#lib/datasets/store.ts';
+import { createdDataset, importedDataset, storedName, storedRef } from '#lib/datasets/spec.ts';
+import {
+	deleteStored,
+	getStored,
+	listStored,
+	putStored,
+	type StoredCreated,
+	type StoredDataset,
+	type StoredImport
+} from '#lib/datasets/store.ts';
 import { Engine } from '#lib/engine/engine.ts';
 import { buildFeeds } from '#lib/feeds.ts';
 import type { RowTarget } from '#lib/rowview.ts';
@@ -34,12 +43,20 @@ export type RowLine =
 
 /** What the import dialog opens with: a dropped file, or a stored import to edit */
 export type ImportRequest = { file?: File; edit?: StoredImport };
+/** What the formula creator opens with: nothing (a template), or a created dataset to edit */
+export type CreateRequest = { edit?: StoredCreated };
 
-const importEntry = (record: StoredImport): DatasetEntry => ({
-	name: importedName(record.id),
+const storedEntry = (record: StoredDataset): DatasetEntry => ({
+	name: storedName(record.kind, record.id),
 	title: record.spec.title,
-	group: 'imported'
+	group: record.kind
 });
+
+/** The dataset a stored record gives; throws DatasetError */
+const storedDataset = (record: StoredDataset): Dataset =>
+	record.kind === 'imported'
+		? importedDataset(record.id, record.spec, record.text)
+		: createdDataset(record.id, record.spec);
 
 export class App {
 	manifest = $state.raw<Manifest | null>(null);
@@ -47,6 +64,8 @@ export class App {
 	datasets = $state.raw<DatasetEntry[]>([]);
 	/** the import dialog; null = closed */
 	importing = $state.raw<ImportRequest | null>(null);
+	/** the formula creator; null = closed */
+	creating = $state.raw<CreateRequest | null>(null);
 
 	sample = $state(0);
 	trainSize = $state(0);
@@ -173,7 +192,7 @@ export class App {
 			const [manifest, dataset] = await Promise.all([loadManifest(index.models[0]), loadDataset(index.datasets[0].name)]);
 			this.manifest = manifest;
 			this.collapsed = Object.fromEntries(manifest.structure.sections.map((s) => [s.id, SECTION_VIEW[s.role].collapsed]));
-			this.datasets = [...index.datasets, ...(await this.storedImports()).map(importEntry)];
+			this.datasets = [...index.datasets, ...(await this.storedDatasets()).map(storedEntry)];
 			this.setDataset(dataset);
 			this.engine = new Engine();
 			await this.engine.load(modelUrl(manifest.model), manifest, (loaded, total) => {
@@ -196,51 +215,52 @@ export class App {
 	async selectDataset(name: string) {
 		if (name === this.dataset?.name) return;
 		try {
-			const id = importedId(name);
-			if (id === null) {
+			const ref = storedRef(name);
+			if (ref === null) {
 				this.setDataset(await loadDataset(name));
 				return;
 			}
-			const record = await getImport(id);
-			if (!record) throw new Error(`the imported dataset ${name} is gone`);
-			this.setDataset(importedDataset(record.id, record.spec, record.text));
+			const record = await getStored(ref.id);
+			if (!record) throw new Error(`the dataset ${name} is gone`);
+			this.setDataset(storedDataset(record));
 		} catch (err) {
 			this.fail(err);
 		}
 	}
 
-	/** The stored imports; none if this browser's storage is unavailable */
-	private async storedImports(): Promise<StoredImport[]> {
+	/** The datasets stored in this browser; none if its storage is unavailable */
+	private async storedDatasets(): Promise<StoredDataset[]> {
 		try {
-			return await listImports();
+			return await listStored();
 		} catch (err) {
-			console.warn('imported datasets unavailable:', err);
+			console.warn('datasets stored in this browser are unavailable:', err);
 			return [];
 		}
 	}
 
-	/** The stored import of the dataset shown, if it is one */
-	async currentImport(): Promise<StoredImport | undefined> {
-		const id = this.dataset && importedId(this.dataset.name);
-		return id === null || id === undefined ? undefined : getImport(id);
+	/** The stored record of the dataset shown, if it is one */
+	async currentStored(): Promise<StoredDataset | undefined> {
+		const ref = this.dataset && storedRef(this.dataset.name);
+		return ref ? getStored(ref.id) : undefined;
 	}
 
-	/** Store an import (new or edited) and show it */
-	async saveImport(record: StoredImport) {
-		await putImport(record);
-		const entry = importEntry(record);
+	/** Store a dataset (new or edited), close its dialog and show it */
+	async saveStored(record: StoredDataset) {
+		await putStored(record);
+		const entry = storedEntry(record);
 		const at = this.datasets.findIndex((d) => d.name === entry.name);
 		this.datasets = at < 0 ? [...this.datasets, entry] : this.datasets.with(at, entry);
-		this.setDataset(importedDataset(record.id, record.spec, record.text));
+		this.setDataset(storedDataset(record));
 		this.importing = null;
+		this.creating = null;
 	}
 
-	/** Delete an import; if it is shown, switch to the first dataset */
-	async removeImport(id: string) {
-		await deleteImport(id);
-		const name = importedName(id);
-		this.datasets = this.datasets.filter((d) => d.name !== name);
-		if (this.dataset?.name === name) await this.selectDataset(this.datasets[0].name);
+	/** Delete a stored dataset; if it is shown, switch to the first dataset */
+	async removeStored(id: string) {
+		await deleteStored(id);
+		const removed = this.datasets.find((d) => storedRef(d.name)?.id === id);
+		this.datasets = this.datasets.filter((d) => d !== removed);
+		if (removed && this.dataset?.name === removed.name) await this.selectDataset(this.datasets[0].name);
 	}
 
 	/** Step to the dataset's next pre-drawn sample */

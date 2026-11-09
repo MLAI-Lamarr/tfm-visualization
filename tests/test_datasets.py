@@ -3,10 +3,10 @@ expression language, sampling rules (balance, every class in train and test, noi
 every committed spec."""
 import json
 import math
-import re
 
 import pytest
 
+from tfm_viz import FIXTURES_DIR
 from tfm_viz.datasets import catalog, draw_sample, parse_spec, preset
 from tfm_viz.datasets.expr import Expression, ExprError
 from tfm_viz.datasets.prng import Rng
@@ -18,10 +18,6 @@ GOLDEN = {
     1: [0.6270739405881613, 0.002735721180215478, 0.5274470399599522],
     4294967295: [0.8964226141106337, 0.189478256739676, 0.7156526781618595],
 }
-
-
-def ev(source: str, **env: float) -> float:
-    return Expression(source, list(env))(env, Rng(0))
 
 
 def synthetic(**overrides) -> dict:
@@ -46,55 +42,29 @@ def test_prng_derived_draws():
     assert abs(sum(zs) / len(zs) - 1) < 0.15
 
 
-@pytest.mark.parametrize("source, expected", [
-    ("1 + 2 * 3", 7), ("2 ^ 3 ^ 2", 512), ("-2 ^ 2", -4), ("2 ^ -1", 0.5), ("(1 + 2) * 3", 9),
-    ("1 < 2", 1), ("1 >= 2", 0), ("not 1 == 2", 1), ("true xor false", 1), ("1 and 0 or 1", 1),
-    ("true or false and false", 1), ("abs(-3) + sqrt(4) + floor(2.7) + ceil(0.2)", 8),
-    ("min(3, 1, 2) + max(1, 5)", 6), ("bin(0.3, -0.5, 0.5)", 1), ("bin(-1, -0.5, 0.5)", 0),
-    ("bin(0.5, -0.5, 0.5)", 2), ("cos(pi)", -1), ("log(e)", 1), ("1e-1 + .5", 0.6),
-])
-def test_expression_values(source, expected):
-    assert ev(source) == pytest.approx(expected)
+EXPR_CASES = json.loads((FIXTURES_DIR / "expr_cases.json").read_text(encoding="utf-8"))["cases"]
 
 
-@pytest.mark.parametrize("source, check", [
-    ("1 / 0", math.isinf), ("0 / 0", math.isnan), ("log(-1)", math.isnan), ("sqrt(-1)", math.isnan),
-    ("(-8) ^ 0.5", math.isnan), ("exp(1000)", math.isinf), ("min(0 / 0, 1)", math.isnan),
-])
-def test_expression_follows_javascript(source, check):
-    assert check(ev(source))
-
-
-def test_expression_variables_and_random():
-    assert ev("x1 ^ 2 + x2", x1=3, x2=1) == 10
-    expr = Expression("uniform(0, 1) + normal(0, 1) * 0 + integer(5, 5)")
+@pytest.mark.parametrize("case", EXPR_CASES, ids=lambda c: c["source"] or "(empty)")
+def test_shared_expression_case(case):
+    """tests/fixtures/expr_cases.json, also run by web/src/lib/datasets/expr.test.ts"""
+    variables = case.get("variables", {})
     rng = Rng(0)
-    assert expr({}, rng) == pytest.approx(5 + GOLDEN[0][0])
+    if "error" in case:
+        with pytest.raises(ExprError) as info:
+            Expression(case["source"], list(variables))(variables, rng)
+        assert (info.value.code, info.value.position) == (case["error"]["code"], case["error"]["position"]), str(info.value)
+        return
+    value = Expression(case["source"], list(variables))(variables, rng)
+    expected = float(case["value"])
+    if math.isnan(expected):
+        assert math.isnan(value)
+    else:
+        assert value == pytest.approx(expected, rel=1e-12, abs=1e-12)
     fresh = Rng(0)
-    for _ in range(4):  # uniform 1 draw, normal 2, integer 1
+    for _ in range(case.get("draws", 0)):
         fresh.next()
-    assert rng.next() == fresh.next()
-    # no short circuit: the right side draws even when the left side decides
-    rng_a, rng_b = Rng(1), Rng(1)
-    Expression("true or uniform(0, 1) > 2")({}, rng_a)
-    rng_b.next()
-    assert rng_a.next() == rng_b.next()
-
-
-@pytest.mark.parametrize("source, message", [
-    ("x3 + 1", "unknown name 'x3'"), ("1 +", "unexpected"), ("(1", "expected ')'"),
-    ("1 < 2 < 3", "don't chain"), ("sin", "is a function"), ("min(1)", "at least 2"),
-    ("abs(1, 2)", "takes 1 arguments"), ("1 $ 2", "unexpected character '$'"), ("1 2", "unexpected '2'"),
-])
-def test_expression_errors(source, message):
-    with pytest.raises(ExprError, match=re.escape(message)):
-        Expression(source, ["x1"])
-
-
-def test_random_argument_errors():
-    for source in ("integer(0.5, 2)", "uniform(1, 0)", "normal(0, -1)", "bin(1, 2, 1)"):
-        with pytest.raises(ExprError):
-            Expression(source)({}, Rng(0))
+    assert rng.next() == fresh.next(), "draws"
 
 
 @pytest.mark.parametrize("overrides, message", [

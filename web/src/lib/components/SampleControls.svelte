@@ -1,9 +1,10 @@
 <script lang="ts">
 	// Which input: the dataset preset (real datasets, synthetic ones with their label rule, then
-	// the CSV files imported in this browser) and its pre-drawn sample. Import CSV opens the import
-	// dialog; an imported dataset can be edited or removed.
+	// the CSV files imported and the datasets created in this browser) and its pre-drawn sample.
+	// Import CSV opens the import dialog, New dataset the formula creator; a dataset stored in the
+	// browser can be edited (in the dialog that made it) or removed.
 	import type { App } from '#lib/state/app.svelte.ts';
-	import { importedId } from '#lib/datasets/spec.ts';
+	import { storedRef } from '#lib/datasets/spec.ts';
 	import type { DatasetGroup } from '#lib/types.ts';
 
 	let { app }: { app: App } = $props();
@@ -12,18 +13,20 @@
 	const GROUPS: { group: DatasetGroup; label: string }[] = [
 		{ group: 'real', label: 'Real' },
 		{ group: 'synthetic', label: 'Synthetic' },
-		{ group: 'imported', label: 'Imported' }
+		{ group: 'imported', label: 'Imported' },
+		{ group: 'created', label: 'Created' }
 	];
-	const imported = $derived(dataset.group === 'imported');
+	const stored = $derived(storedRef(dataset.name));
 
 	async function edit() {
-		const record = await app.currentImport();
-		if (record) app.importing = { edit: record };
+		const record = await app.currentStored();
+		if (record?.kind === 'imported') app.importing = { edit: record };
+		else if (record?.kind === 'created') app.creating = { edit: record };
 	}
 
 	function remove() {
-		if (confirm(`Remove the imported dataset “${dataset.title}” from this browser?`)) {
-			void app.removeImport(importedId(dataset.name)!);
+		if (stored && confirm(`Remove the dataset “${dataset.title}” from this browser?`)) {
+			void app.removeStored(stored.id);
 		}
 	}
 	const groups = $derived(
@@ -52,7 +55,8 @@
 		<code class="formula" title={definitions} data-testid="formula">{dataset.formula}</code>
 	{/if}
 	<button onclick={() => (app.importing = {})}>Import CSV</button>
-	{#if imported}
+	<button onclick={() => (app.creating = {})}>New dataset</button>
+	{#if stored}
 		<button onclick={edit}>Edit</button>
 		<button onclick={remove}>Remove</button>
 	{/if}

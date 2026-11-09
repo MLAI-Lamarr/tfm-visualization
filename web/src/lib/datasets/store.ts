@@ -1,17 +1,29 @@
 /**
- * Imported CSV datasets, kept in this browser's IndexedDB (never in the repo): the file text
- * and its spec. Samples are drawn again on load (spec.ts).
+ * Datasets kept in this browser's IndexedDB (never in the repo): imported CSV files (their text
+ * and csv spec) and datasets made with the formula creator (their synthetic spec). Samples are
+ * drawn again on load (spec.ts).
  */
-import type { CsvSpec } from '#lib/datasets/spec.ts';
+import type { CsvSpec, StoredKind, SyntheticSpec } from '#lib/datasets/spec.ts';
 
-export interface StoredImport {
+interface StoredBase {
 	id: string;
+	/** ms since epoch; the dropdown lists them in this order */
+	created: number;
+}
+
+export interface StoredImport extends StoredBase {
+	kind: 'imported';
 	fileName: string;
 	text: string;
 	spec: CsvSpec;
-	/** ms since epoch; the dropdown lists imports in this order */
-	created: number;
 }
+
+export interface StoredCreated extends StoredBase {
+	kind: 'created';
+	spec: SyntheticSpec;
+}
+
+export type StoredDataset = StoredImport | StoredCreated;
 
 const DB = 'tfm-viz';
 const STORE = 'imports';
@@ -38,11 +50,15 @@ async function run<T>(mode: IDBTransactionMode, f: (store: IDBObjectStore) => ID
 	}
 }
 
-export async function listImports(): Promise<StoredImport[]> {
-	const all = await run<StoredImport[]>('readonly', (s) => s.getAll());
-	return all.sort((a, b) => a.created - b.created);
+/** Records stored before the formula creator existed have no kind: they are imports */
+const withKind = (record: StoredDataset): StoredDataset => ({ ...record, kind: record.kind ?? ('imported' as StoredKind) }) as StoredDataset;
+
+export async function listStored(): Promise<StoredDataset[]> {
+	const all = await run<StoredDataset[]>('readonly', (s) => s.getAll());
+	return all.map(withKind).sort((a, b) => a.created - b.created);
 }
 
-export const getImport = (id: string) => run<StoredImport | undefined>('readonly', (s) => s.get(id));
-export const putImport = (record: StoredImport) => run('readwrite', (s) => s.put(record)).then(() => undefined);
-export const deleteImport = (id: string) => run('readwrite', (s) => s.delete(id)).then(() => undefined);
+export const getStored = (id: string) =>
+	run<StoredDataset | undefined>('readonly', (s) => s.get(id)).then((r) => (r ? withKind(r) : undefined));
+export const putStored = (record: StoredDataset) => run('readwrite', (s) => s.put(record)).then(() => undefined);
+export const deleteStored = (id: string) => run('readwrite', (s) => s.delete(id)).then(() => undefined);
