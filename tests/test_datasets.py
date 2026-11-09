@@ -10,7 +10,7 @@ from tfm_viz import FIXTURES_DIR
 from tfm_viz.datasets import catalog, draw_sample, parse_spec, preset
 from tfm_viz.datasets.expr import Expression, ExprError
 from tfm_viz.datasets.prng import Rng
-from tfm_viz.datasets.spec import SpecError
+from tfm_viz.datasets.spec import MAX_ROWS, SpecError
 
 # node: mulberry32(seed) from github.com/bryc/code (jshash/PRNGs.md), first 3 draws
 GOLDEN = {
@@ -79,6 +79,7 @@ def test_shared_expression_case(case):
     ({"label_noise": 1}, r"\[0, 1\)"),
     ({"balanced": 1}, "true or false"),
     ({"rows": "60"}, "an integer"),
+    ({"rows": 101, "train_size": 90}, r"'rows' must be in \[2, 100\]"),
 ])
 def test_spec_errors(overrides, message):
     with pytest.raises(SpecError, match=message):
@@ -92,8 +93,14 @@ def test_sampling_errors():
         draw_sample(parse_spec("t", synthetic(label="x1 > 0.99999", balanced=True)), 0)
     with pytest.raises(SpecError, match="fewer than 2 rows"):
         draw_sample(parse_spec("t", synthetic(label="x1 > 0.9999")), 0)
-    with pytest.raises(SpecError, match="only 150 rows"):
-        draw_sample(parse_spec("t", {"source": "sklearn", "name": "iris", "title": "I", "rows": 200}), 0)
+    # iris has 150 rows, but no sample may have more than MAX_ROWS (test_csv covers "the source has only")
+    with pytest.raises(SpecError, match=r"\[2, 100\]"):
+        parse_spec("t", {"source": "sklearn", "name": "iris", "title": "I", "rows": 120, "train_size": 100})
+
+
+def test_max_rows_is_allowed():
+    spec = parse_spec("t", synthetic(rows=MAX_ROWS, train_size=MAX_ROWS - 10))
+    assert len(draw_sample(spec, 0)[1]) == MAX_ROWS
 
 
 def test_sampling_is_deterministic_and_seeded():
@@ -117,13 +124,18 @@ def test_balanced_noise_and_missing():
     rows, labels = draw_sample(spec, 0)
     assert sorted(labels.count(c) for c in (0, 1)) == [30, 31]
 
-    clean = draw_sample(parse_spec("t", synthetic(rows=400, train_size=200)), 0)[1]
-    noisy_spec = parse_spec("t", synthetic(rows=400, train_size=200, label_noise=0.3))
-    rows, labels = draw_sample(noisy_spec, 0)
+    def pooled(**options) -> tuple[list[list[float]], list[int]]:
+        """Four samples of MAX_ROWS rows, 400 rows in all"""
+        spec = parse_spec("t", synthetic(rows=MAX_ROWS, train_size=MAX_ROWS // 2, **options))
+        draws = [draw_sample(spec, seed) for seed in range(4)]
+        return [r for rows, _ in draws for r in rows], [y for _, labels in draws for y in labels]
+
+    clean = pooled()[1]
+    rows, labels = pooled(label_noise=0.3)
     wrong = sum((r[0] + r[1] > 0) != bool(y) for r, y in zip(rows, labels))
     assert 0.2 < wrong / 400 < 0.4 and labels != clean
 
-    rows, _ = draw_sample(parse_spec("t", synthetic(rows=400, train_size=200, missing=0.25)), 0)
+    rows, _ = pooled(missing=0.25)
     assert 0.18 < sum(math.isnan(v) for r in rows for v in r) / 800 < 0.32
 
 

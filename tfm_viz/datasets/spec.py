@@ -7,6 +7,7 @@
       "label": "(x1 > 0) xor (x2 > 0)",    its value is the class index (true = 1, false = 0)
       "classes": ["same sign", "opposite signs"],
       "rows": 60, "train_size": 50, "samples": 20, "seed": 0,          optional, these are the defaults
+                                                                       (rows: at most MAX_ROWS = 100)
       "label_noise": 0, "balanced": false, "missing": 0                optional
     }
 
@@ -42,9 +43,12 @@ SOURCE_KEYS = {"synthetic": {"features", "label", "classes"}, "sklearn": {"name"
 DEFAULTS = {"rows": 60, "train_size": 50, "samples": 20, "seed": 0,
             "label_noise": 0.0, "balanced": False, "missing": 0.0}
 CSV_ROWS = 60
+# The web app runs every row through the model at once and shows rows x rows attention maps
+# per layer and head, so a sample stays small (TabPFN v1 itself takes up to 1024 rows).
+MAX_ROWS = 100
 CSV_MIN_TEST = 10
 
-__all__ = ["Spec", "SpecError", "CsvError", "parse_spec", "load_spec", "check_classes", "MAX_CLASSES"]
+__all__ = ["Spec", "SpecError", "CsvError", "parse_spec", "load_spec", "check_classes", "MAX_CLASSES", "MAX_ROWS"]
 
 
 @dataclass
@@ -167,6 +171,8 @@ def parse_spec(name: str, raw: Any, read: Callable[[str], str] | None = None) ->
         rows = _get(raw, "rows", int, "an integer")
         train_size = _get(raw, "train_size", int, "an integer")
         title = _get(raw, "title", str, "a string")
+    if not 2 <= rows <= MAX_ROWS:
+        raise SpecError(f"'rows' must be in [2, {MAX_ROWS}], got {rows}")
     samples = _get(raw, "samples", int, "an integer")
     seed = _get(raw, "seed", int, "an integer")
     if samples < 1:

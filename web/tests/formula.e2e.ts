@@ -92,8 +92,13 @@ test('creates, edits and removes a dataset from formulas', async ({ page }) => {
 	await expect(dialog).toContainText('Edit dataset');
 	await expect(dialog.getByLabel('Feature 3 expression')).toHaveValue('x1 * x2 + normal(0, 0.05)');
 	await expect(dialog.getByLabel('Class 1 name')).toHaveValue('different');
-	await dialog.getByLabel('Rows', { exact: true }).fill('40');
+	// a sample has at most 100 rows: Save waits
+	await dialog.getByLabel('Rows', { exact: true }).fill('101');
 	await dialog.getByLabel('Train rows').fill('30');
+	await expect(dialog.getByTestId('formula-error')).toContainText("'rows' must be in [2, 100], got 101");
+	await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+	await dialog.getByLabel('Rows', { exact: true }).fill('40');
+	await expect(dialog.getByTestId('formula-error')).toHaveCount(0);
 	await dialog.getByRole('button', { name: 'Save' }).click();
 	await expect(dialog).toBeHidden();
 	await expect(page.getByTestId('split')).toHaveText('30 train · 10 test');

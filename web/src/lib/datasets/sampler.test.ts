@@ -12,6 +12,7 @@ import { drawSample, tableSource } from '#lib/datasets/sampler.ts';
 import {
 	createdDataset,
 	importedDataset,
+	MAX_ROWS,
 	parseSynthetic,
 	resolveSpec,
 	resolveSynthetic,
@@ -88,6 +89,15 @@ it('builds an imported dataset', () => {
 	expect(dataset.samples).toHaveLength(20);
 	expect(dataset.train_size).toBe(50);
 	expect(nanToNull(dataset.samples[0].rows)).toEqual(golden.cases[0].samples[0].rows);
+});
+
+it('limits a sample to MAX_ROWS rows', () => {
+	const spec = golden.cases.find((c) => c.name === 'xor')!.spec as SyntheticSpec;
+	const dataset = createdDataset('abc', { ...spec, rows: MAX_ROWS, train_size: MAX_ROWS - 10, samples: 1 });
+	expect(dataset.samples[0].rows).toHaveLength(MAX_ROWS);
+	expect(() => createdDataset('abc', { ...spec, rows: MAX_ROWS + 1, train_size: MAX_ROWS - 10 })).toThrow(
+		`'rows' must be in [2, ${MAX_ROWS}], got ${MAX_ROWS + 1}`
+	);
 });
 
 it('builds a created dataset', () => {

@@ -16,6 +16,8 @@ export const CSV_MIN_TEST = 10;
 export const SYNTHETIC_ROWS = 60;
 export const SYNTHETIC_TRAIN = 50;
 export const DEFAULT_SAMPLES = 20;
+/** spec.py's MAX_ROWS: the whole sample runs through the model, with rows × rows attention maps per layer and head */
+export const MAX_ROWS = 100;
 
 /** What every spec may set (spec.py's COMMON_KEYS) */
 export interface SpecOptions {
@@ -71,6 +73,7 @@ function fraction(spec: SpecOptions, key: 'label_noise' | 'missing'): number {
 
 /** Sizes and options with their defaults, checked as in Python (`available`: a table's rows) */
 function resolve(spec: SpecOptions, k: number, rows: number, trainSize: number, available: number | null): ResolvedSpec {
+	if (!(rows >= 2 && rows <= MAX_ROWS)) throw specError(`'rows' must be in [2, ${MAX_ROWS}], got ${rows}`);
 	const samples = integer(spec, 'samples', DEFAULT_SAMPLES);
 	const seed = integer(spec, 'seed', 0);
 	if (samples < 1) throw specError(`'samples' must be >= 1, got ${samples}`);

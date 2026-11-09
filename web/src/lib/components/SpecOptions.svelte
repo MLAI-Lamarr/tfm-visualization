@@ -3,6 +3,7 @@
 	// balanced classes, then under "More options" label noise, extra missing cells, the number of
 	// samples and the seed. Empty number fields mean the default, shown as their placeholder.
 	import type { OptionValues } from '#lib/datasets/options.ts';
+	import { MAX_ROWS } from '#lib/datasets/spec.ts';
 
 	let {
 		options = $bindable(),
@@ -14,7 +15,7 @@
 </script>
 
 <div class="form">
-	<label>Rows <input type="number" min="2" placeholder={defaults.rows?.toString() ?? ''} value={options.rows}
+	<label>Rows <input type="number" min="2" max={MAX_ROWS} placeholder={defaults.rows?.toString() ?? ''} value={options.rows}
 		oninput={(e) => (options.rows = number(e.currentTarget.value))} /></label>
 	<label>Train rows <input type="number" min="1" placeholder={defaults.trainSize?.toString() ?? ''} value={options.trainSize}
 		oninput={(e) => (options.trainSize = number(e.currentTarget.value))} /></label>
