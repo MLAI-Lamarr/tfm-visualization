@@ -92,9 +92,12 @@
 					<stop offset="100%" style:stop-color="var(--series-1)" stop-opacity="0.14" />
 				</linearGradient>
 			</defs>
+			<!-- halos of the background first: the arrows cross the colored token strips -->
+			<path class="under" d={keyPath} />
+			<path class="under query-under" d={queryPath} />
 			<path class="keys" d={keyPath} />
 			<path class="query" d={queryPath} />
-			<circle class="query-dot" cx={subX(token)} cy={center} r="2.5" />
+			<circle class="query-dot" cx={subX(token)} cy={center} r="3.5" />
 			<path class="head" d="M {GUTTER - 7} {target - 3} L {GUTTER - 1} {target} L {GUTTER - 7} {target + 3} z" />
 			<path d={ribbon} fill="url(#{gradient})" />
 		</svg>
@@ -121,19 +124,29 @@
 		overflow: visible;
 		pointer-events: none;
 	}
+	.under {
+		fill: none;
+		stroke: var(--bg);
+		stroke-width: 4.5px;
+		stroke-linecap: round;
+	}
+	.query-under {
+		stroke-width: 6px;
+	}
 	.keys {
 		fill: none;
 		stroke: var(--series-1);
-		stroke-width: 1px;
-		opacity: 0.7;
+		stroke-width: 2px;
 	}
 	.query {
 		fill: none;
 		stroke: var(--series-2);
-		stroke-width: 1.5px;
+		stroke-width: 2.5px;
 	}
 	.query-dot {
 		fill: var(--series-2);
+		stroke: var(--bg);
+		stroke-width: 1.5px;
 	}
 	.head {
 		fill: var(--series-1);

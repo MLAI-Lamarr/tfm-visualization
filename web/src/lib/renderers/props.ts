@@ -14,7 +14,7 @@ export interface RenderContext {
 	token: number;
 	/** the shape kind of a stage's output (a residual add has its x's) */
 	kindOf: (stage: Stage) => Kind;
-	/** "Cell 2 · sepal width, …"; "Readout 1" or a cell's name */
+	/** "Cell 2 · sepal width, …"; "CLS 1" or a cell's name */
 	cellName: (cell: number) => string;
 	tokenName: (token: number) => string;
 	/** readout tokens before the cells in token kinds, and the run's valid cells (0 and 1 without cells) */

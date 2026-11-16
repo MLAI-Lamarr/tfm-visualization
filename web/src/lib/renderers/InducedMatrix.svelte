@@ -68,7 +68,7 @@
 	<div class="flow" data-no-bands style:height="{height}px" data-testid="induced-matrix">
 		<!-- from the selected cell's sub-strip: the pinned row's and every train row's -->
 		<RowArrows lines={ctx.lines} keyCount={ctx.trainSize} at={1 / 2} {target} width={GUTTER}
-			reach={COLUMN_GAP + fromRight} tone="key" query={ctx.focus} queryAt={1 / 2} letters={false} />
+			reach={COLUMN_GAP + fromRight} tone="key" query={ctx.focus} queryAt={1 / 2} letters={false} halo />
 		<div class="matrix" style:margin-top="{top}px">
 			<div class="headline">Column Attention · {ctx.cellName(cell).replace(/ ·.*/, '')}</div>
 			<Heatmap {view} kind="sequential" {domain} width={SIZE} height={SIZE} splitRow={ctx.trainSize}

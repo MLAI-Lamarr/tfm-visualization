@@ -26,7 +26,7 @@ test('shows every cell side by side, selects cells and tokens and shows the enco
 	await expect(stage(page, 'cells_in').locator('[data-sub]')).toHaveCount(4);
 	await expect(stage(page, 'tokens').locator('[data-sub]')).toHaveCount(8);
 	await expect(stage(page, 'tokens').getByRole('button', { name: /^Select / })).toHaveText(
-		['R1', 'R2', 'R3', 'R4', 'x₁x₂x₄', 'x₂x₃x₁', 'x₃x₄x₂', 'x₄x₁x₃']
+		['CLS 1', 'CLS 2', 'CLS 3', 'CLS 4', 'x₁x₂x₄', 'x₂x₃x₁', 'x₃x₄x₂', 'x₄x₁x₃']
 	);
 
 	// a cell groups features c, c+1 and c+3 (circular); its header selects it and its token
@@ -38,8 +38,8 @@ test('shows every cell side by side, selects cells and tokens and shows the enco
 	await expect(token).toContainText('Cell 2'); // the token follows the cell
 	await expect(stage(page, 'tokens').locator('.sub.selected')).toHaveAttribute('data-sub', '5');
 	// a readout token keeps the cell
-	await stage(page, 'tokens').getByRole('button', { name: 'Select Readout 4' }).click();
-	await expect(token).toHaveText('Readout 4');
+	await stage(page, 'tokens').getByRole('button', { name: 'Select CLS 4' }).click();
+	await expect(token).toHaveText('CLS 4');
 	await expect(cell).toContainText('Cell 2');
 	await expect(stage(page, 'cells_in').locator('.sub.selected')).toHaveAttribute('data-sub', '1');
 
@@ -68,7 +68,7 @@ test('shows every cell side by side, selects cells and tokens and shows the enco
 	await expect(encoder(page).getByTestId('layer')).toHaveText('Layer 4 / 4');
 	await expect(stage(page, 'row_output').locator('[data-sub]')).toHaveCount(4);
 	await expect(stage(page, 'row_probs')).toContainText('readouts only');
-	await stage(page, 'row_output').getByRole('button', { name: 'Select Readout 4' }).click();
+	await stage(page, 'row_output').getByRole('button', { name: 'Select CLS 4' }).click();
 	await expect(stage(page, 'row_probs').locator('canvas').first()).toBeVisible();
 
 	// the token attention dialog: the matrix, the pinned row's bars and its token × token matrix, then the steps

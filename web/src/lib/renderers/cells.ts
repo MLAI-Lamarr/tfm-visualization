@@ -24,6 +24,6 @@ export function subCount(kind: Kind, tensor: TensorData, readout: number, cellCo
 const SUBSCRIPT = '₀₁₂₃₄₅₆₇₈₉';
 const subscript = (n: number) => [...String(n)].map((d) => SUBSCRIPT[Number(d)]).join('');
 
-/** "R1" for a readout token, "x₁x₂x₄" for a cell (its features, counted from 1) */
+/** "CLS 1" for a readout token (the blog post's [CLS] tokens), "x₁x₂x₄" for a cell (its features, counted from 1) */
 export const shortLabel = (features: number[] | null, readoutIndex: number | null) =>
-	readoutIndex !== null ? `R${nr(readoutIndex)}` : (features ?? []).map((f) => `x${subscript(nr(f))}`).join('');
+	readoutIndex !== null ? `CLS ${nr(readoutIndex)}` : (features ?? []).map((f) => `x${subscript(nr(f))}`).join('');

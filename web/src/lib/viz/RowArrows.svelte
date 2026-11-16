@@ -32,9 +32,11 @@
 		queryAt?: number;
 		/** label each arrow with its sub-strip's letter (off for plain vectors) */
 		letters?: boolean;
+		/** arrows that cross colored strips: thicker, each over a halo of the background */
+		halo?: boolean;
 	}
 
-	let { lines, keyCount, at, target, width, reach, tone, query, braces = true, around, queryAt = 1 / 6, letters = true }: Props =
+	let { lines, keyCount, at, target, width, reach, tone, query, braces = true, around, queryAt = 1 / 6, letters = true, halo = false }: Props =
 		$props();
 
 	const BRACE = 7;
@@ -90,7 +92,12 @@
 	});
 </script>
 
-<svg class={tone} {width} height={Math.max(linesHeight(lines), LAYOUT.row)} aria-hidden="true">
+<svg class={tone} class:halo {width} height={Math.max(linesHeight(lines), LAYOUT.row)} aria-hidden="true">
+	<!-- every halo first, so no halo hides another arrow -->
+	{#if halo}
+		{#each shapes.arrows as d}<path class="under" {d} />{/each}
+		{#if shapes.queryArrow}<path class="under query-under" d={shapes.queryArrow.d} />{/if}
+	{/if}
 	{#each shapes.arrows as d}
 		<path class="arrow" {d} />
 	{/each}
@@ -134,6 +141,26 @@
 	}
 	.head {
 		fill: var(--tone);
+	}
+	.under {
+		fill: none;
+		stroke: var(--bg);
+		stroke-width: 4px;
+		stroke-linecap: round;
+	}
+	.query-under {
+		stroke-width: 5.5px;
+	}
+	.halo .arrow {
+		stroke-width: 1.5px;
+		opacity: 0.9;
+	}
+	.halo .query {
+		stroke-width: 2.5px;
+	}
+	.halo .head {
+		stroke: var(--bg);
+		stroke-width: 1px;
 	}
 	.query {
 		fill: none;

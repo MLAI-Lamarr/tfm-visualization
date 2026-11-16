@@ -99,7 +99,7 @@ export function cellLabel(cells: Cells, cell: number, featureNames: string[]): s
 	return `Cell ${nr(cell)} · ${cells.features(cell).map((f) => featureNames[f] ?? `x${nr(f)}`).join(', ')}`;
 }
 
-/** "Readout 2" for the readout tokens, else the cell's label */
+/** "CLS 2" for the readout tokens, else the cell's label */
 export function tokenLabel(cells: Cells, token: number, featureNames: string[]): string {
-	return token < cells.readout ? `Readout ${nr(token)}` : cellLabel(cells, token - cells.readout, featureNames);
+	return token < cells.readout ? `CLS ${nr(token)}` : cellLabel(cells, token - cells.readout, featureNames);
 }
