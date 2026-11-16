@@ -12,6 +12,9 @@ export const CELL_KINDS = new Set<Kind>(['cell_vectors', 'token_vectors']);
 /** a sub-column's width and the gap between two (px) */
 export const SUB = { width: 40, gap: 2 };
 
+/** the gap left of a token column where the flow's row bands show (a click there pins the row) */
+export const BAND_GAP = 18;
+
 /** Width of `count` sub-columns */
 export const subWidth = (count: number) => count * SUB.width + Math.max(0, count - 1) * SUB.gap;
 

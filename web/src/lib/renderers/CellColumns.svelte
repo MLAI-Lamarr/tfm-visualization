@@ -10,7 +10,7 @@
 	import type { MatrixView } from '#lib/tensor.ts';
 	import { formatValue, robustMax } from '#lib/viz/domain.ts';
 	import RowStrips from '#lib/viz/RowStrips.svelte';
-	import { SUB, subCount, subWidth } from './cells.ts';
+	import { BAND_GAP, SUB, subCount, subWidth } from './cells.ts';
 	import { pickRow, rowName, stripProps, type RendererProps } from './props.ts';
 	import { rowView } from './views.ts';
 
@@ -50,7 +50,7 @@
 </script>
 
 <div class="with-rail">
-{#if tokens}<div class="band-gap" data-testid="band-gap"></div>{/if}
+{#if tokens}<div class="band-gap" style:width="{BAND_GAP}px" data-testid="band-gap"></div>{/if}
 <div class="cells" style:width="{subWidth(count)}px" style:gap="{SUB.gap}px" data-testid="cell-columns">
 	{#each views as view, i (i)}
 		<div class="sub" class:selected={i === selected} data-sub={i}>
@@ -78,7 +78,6 @@
 	}
 	.band-gap {
 		flex: none;
-		width: 18px;
 	}
 	.sub {
 		position: relative;

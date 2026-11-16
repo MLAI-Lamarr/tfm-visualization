@@ -10,7 +10,7 @@
 	import { formatValue, robustMax } from '#lib/viz/domain.ts';
 	import Heatmap from '#lib/viz/Heatmap.svelte';
 	import { nr } from '#lib/numbering.ts';
-	import { SUB } from './cells.ts';
+	import { BAND_GAP, SUB } from './cells.ts';
 	import { rowName, type RendererProps } from './props.ts';
 	import RowAttention from './RowAttention.svelte';
 	import Unavailable from './Unavailable.svelte';
@@ -61,10 +61,12 @@
 	);
 	/** the query token rises to the row's top edge */
 	const queryPath = $derived(`M ${subX(token)} ${center} L ${subX(token)} ${band.top} ${into(band.top)}`);
+	/** the selected token's sub-strip in the next column, where the ribbon ends */
+	const end = $derived({ x: GUTTER + size.width + RIBBON + COLUMN_GAP + BAND_GAP + token * STEP, top: band.top, bottom: band.bottom });
 	/** the selected token's matrix row on to its sub-strip in the next column */
 	const ribbon = $derived.by(() => {
 		const x0 = GUTTER + size.width;
-		const x1 = x0 + RIBBON + COLUMN_GAP + token * STEP;
+		const x1 = x0 + RIBBON + COLUMN_GAP + BAND_GAP + token * STEP;
 		const mid = (x0 + x1) / 2;
 		const [s0, s1, t0, t1] = [top + token * CELL + 1, top + (token + 1) * CELL - 1, band.top + 1, band.bottom - 1];
 		return `M ${x0} ${s0} C ${mid} ${s0}, ${mid} ${t0}, ${x1} ${t0} L ${x1} ${t1} C ${mid} ${t1}, ${mid} ${s1}, ${x0} ${s1} Z`;
@@ -88,8 +90,8 @@
 		<svg class="decor" width={GUTTER + size.width + RIBBON} {height} aria-hidden="true">
 			<defs>
 				<linearGradient id={gradient} x1="0" x2="1" y1="0" y2="0">
-					<stop offset="0%" style:stop-color="var(--series-1)" stop-opacity="0.45" />
-					<stop offset="100%" style:stop-color="var(--series-1)" stop-opacity="0.14" />
+					<stop offset="0%" style:stop-color="var(--series-1)" stop-opacity="0.6" />
+					<stop offset="100%" style:stop-color="var(--series-1)" stop-opacity="0.4" />
 				</linearGradient>
 			</defs>
 			<!-- halos of the background first: the arrows cross the colored token strips -->
@@ -99,7 +101,10 @@
 			<path class="query" d={queryPath} />
 			<circle class="query-dot" cx={subX(token)} cy={center} r="3.5" />
 			<path class="head" d="M {GUTTER - 7} {target - 3} L {GUTTER - 1} {target} L {GUTTER - 7} {target + 3} z" />
-			<path d={ribbon} fill="url(#{gradient})" />
+			<path class="ribbon" d={ribbon} fill="url(#{gradient})" />
+			<!-- where it lands: the token's sub-strip in the pinned row, framed over a halo -->
+			<rect class="landing-under" x={end.x - 1} y={end.top - 1} width={SUB.width + 2} height={end.bottom - end.top + 2} rx="2" />
+			<rect class="landing" x={end.x - 1} y={end.top - 1} width={SUB.width + 2} height={end.bottom - end.top + 2} rx="2" />
 		</svg>
 		<div class="matrix" style:left="{GUTTER}px" style:top="{top}px">
 			<div class="headline">Token Attention · {rowName(focus, ctx).replace(/ \(.*/, '')}</div>
@@ -150,6 +155,22 @@
 	}
 	.head {
 		fill: var(--series-1);
+	}
+	/* the ribbon's edges carry it over the colored strips of the next column */
+	.ribbon {
+		stroke: var(--series-1);
+		stroke-width: 1.5px;
+		stroke-opacity: 0.9;
+	}
+	.landing-under {
+		fill: none;
+		stroke: var(--bg);
+		stroke-width: 4.5px;
+	}
+	.landing {
+		fill: none;
+		stroke: var(--series-1);
+		stroke-width: 2px;
 	}
 	.matrix {
 		position: absolute;
