@@ -36,7 +36,9 @@
 	/** the steps that fold into this column, then the stage itself */
 	const folded = $derived.by(() => {
 		const column = section && flowColumns(section.stages).find((c) => c.id === app.expanded?.stage);
-		return column?.kind === 'stage' && column.folded.length ? [...column.folded, column.stage] : [];
+		if (column?.kind !== 'stage' || !column.folded.length) return [];
+		// a vector stage ends its steps; an attention is shown whole above
+		return ATTENTION_KINDS.has(column.stage.kind) ? column.folded : [...column.folded, column.stage];
 	});
 	const shown = $derived([...(stage ? [stage] : []), ...(stage?.breakdown ?? []), ...folded]);
 	const kinds = $derived(section ? shown.map((s) => shapeKind(structure, section, s)) : []);
@@ -48,8 +50,10 @@
 	const heads = $derived(headCount(section));
 	const head = $derived(app.headOf(section));
 	const layer = $derived(section ? app.layerOf(section) : 0);
-	const perHead = $derived(qkv !== null || (!!stage && PER_HEAD.has(stage.kind)));
+	const perHead = $derived(qkv !== null || kinds.some((k) => PER_HEAD.has(k)));
 	const BREAKDOWN_SCALE = 2.5;
+	/** stages drawn as a whole attention matrix */
+	const ATTENTION_KINDS = new Set(['attention_scores', 'attention_probs', 'induced_attention', 'token_attention']);
 	/** three matrices side by side */
 	const QKV_SCALE = 0.3;
 	/** context and attention output next to the probability matrix */

@@ -53,3 +53,22 @@ export function rowCenters(lines: RowLine[]): Map<number, number> {
 }
 
 export const linesHeight = (lines: RowLine[]) => lines.reduce((sum, line) => sum + lineHeight(line), 0);
+
+/** Vertical center of the line that shows `row`: its own line, or the collapsed gap that hides it
+ * (the train gap holds the first rows, the test gap the last ones); null if neither */
+export function rowLineCenter(lines: RowLine[], row: number): number | null {
+	let y = 0;
+	let lastListed = -1;
+	for (const line of lines) {
+		const h = lineHeight(line);
+		if (line.kind === 'row') {
+			if (line.row === row) return y + h / 2;
+			lastListed = line.row;
+		} else if (line.kind === 'gap' && !line.expanded) {
+			if (line.side === 'train' && row < line.count) return y + h / 2;
+			if (line.side === 'test' && row > lastListed) return y + h / 2;
+		}
+		y += h;
+	}
+	return null;
+}

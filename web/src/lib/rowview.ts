@@ -152,8 +152,8 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 		return {
 			kind: 'vector',
 			view,
-			scale: ROW_ATTENTION.has(kind) || kind === 'attention_probs' ? 'sequential' : 'diverging',
-			domain: robustMax(view, kind === 'attention_probs' ? trainSize : view.cols),
+			scale: ROW_ATTENTION.has(kind) || kind === 'attention_probs' || kind === 'induced_attention' ? 'sequential' : 'diverging',
+			domain: robustMax(view, kind === 'attention_probs' || kind === 'induced_attention' ? trainSize : view.cols),
 			colName: attention.includes(kind) && !kind.startsWith('attention') ? keyNames(kind) : colNames(view.cols, kind)
 		};
 	}

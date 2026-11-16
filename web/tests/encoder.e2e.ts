@@ -43,6 +43,20 @@ test('shows every cell side by side, selects cells and tokens and shows the enco
 	await expect(cell).toContainText('Cell 2');
 	await expect(stage(page, 'cells_in').locator('.sub.selected')).toHaveAttribute('data-sub', '1');
 
+	// the column attention: the selected cell's rows × rows matrix, arrows from its cells and ribbons on
+	const induced = stage(page, 'col_attention').getByTestId('induced-matrix');
+	await expect(induced).toContainText('Column Attention · Cell 2');
+	await expect(induced.locator('svg.key path.arrow')).not.toHaveCount(0);
+	// the token attention: the pinned row's token × token matrix (first test row: 51)
+	const tokenMatrix = stage(page, 'row_probs').getByTestId('token-matrix');
+	await expect(tokenMatrix).toContainText('Token Attention · Row 51');
+	await expect(tokenMatrix.locator('path.query')).toHaveCount(1);
+	// a click on a column-attention row pins it; the token matrix follows
+	const canvas = induced.locator('canvas');
+	const box = (await canvas.boundingBox())!;
+	await canvas.click({ position: { x: 20, y: box.height * (11.5 / 60) } }); // row 12
+	await expect(tokenMatrix).toContainText('Token Attention · Row 12');
+
 	// a click on a feature's header shows the cell that starts with it
 	await page.getByTitle('Show all 4 features').click();
 	await page.getByRole('button', { name: 'Show the cell of petal width (cm)' }).click();
@@ -69,7 +83,8 @@ test('shows every cell side by side, selects cells and tokens and shows the enco
 	// the column attention: the two induced maps fold into it, with a cell pager
 	await stage(page, 'col_attention').locator('.title').click();
 	await expect(dialog.locator('h2')).toHaveText('Encoder layer 4 · Column attention');
-	await expect(dialog.getByTestId('folded').locator('[data-step]')).toHaveCount(3); // inducing, col_probs, itself
+	await expect(dialog.getByTestId('folded').locator('[data-step]')).toHaveCount(2); // inducing, col_probs (the matrix itself stands above)
+	await expect(dialog).toContainText('mean over heads');
 	await dialog.getByRole('button', { name: 'Previous cell' }).click();
 	await expect(dialog.getByTestId('dialog-cell')).toContainText('Cell 3');
 	await page.keyboard.press('Escape');

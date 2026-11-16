@@ -6,10 +6,12 @@ import ClassProbs from './ClassProbs.svelte';
 import FeatureMask from './FeatureMask.svelte';
 import HeadMatrix from './HeadMatrix.svelte';
 import HeadScalars from './HeadScalars.svelte';
+import InducedMatrix from './InducedMatrix.svelte';
 import PointMatrix from './PointMatrix.svelte';
 import type { RendererProps } from './props.ts';
 import RowAttention from './RowAttention.svelte';
 import RowMatrix from './RowMatrix.svelte';
+import TokenAttention from './TokenAttention.svelte';
 
 export const RENDERERS: Record<Kind, Component<RendererProps>> = {
 	row_vectors: RowMatrix,
@@ -29,12 +31,12 @@ export const RENDERERS: Record<Kind, Component<RendererProps>> = {
 	cell_head_vectors: HeadMatrix,
 	token_vectors: RowMatrix,
 	token_head_vectors: HeadMatrix,
-	token_attention: RowAttention,
+	token_attention: TokenAttention, // flow: the pinned row's token matrix; enlarged: RowAttention
 	point_vectors: PointMatrix,
 	point_head_vectors: PointMatrix,
 	point_row_attention: RowAttention,
 	row_point_attention: RowAttention,
-	induced_attention: RowMatrix // provisional: rows × rows strips of the selected cell (AttentionMatrix in step 3)
+	induced_attention: InducedMatrix
 };
 
 export { PER_CELL, PER_HEAD, PER_TOKEN, rowValues, rowView } from './views.ts';

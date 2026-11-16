@@ -14,7 +14,8 @@
 		title,
 		keys: keyCount,
 		keyName,
-		over = 'the train rows'
+		over = 'the train rows',
+		heads
 	}: {
 		view: MatrixView;
 		row: number;
@@ -26,6 +27,8 @@
 		keyName?: (c: number) => string;
 		/** what the keys are, for the caption */
 		over?: string;
+		/** which head, for the caption (default: the selected one) */
+		heads?: string;
 	} = $props();
 
 	const HEIGHT = 64;
@@ -39,7 +42,7 @@
 </script>
 
 <figure>
-	<figcaption>{title} of {rowName(row, ctx)} over {over} (head {nr(ctx.head)})</figcaption>
+	<figcaption>{title} of {rowName(row, ctx)} over {over} ({heads ?? `head ${nr(ctx.head)}`})</figcaption>
 	<svg viewBox="0 0 {width} {HEIGHT}" style:max-width="{width}px" role="img"
 		aria-label="{title} of row {nr(row)} over {keys.length} keys">
 		<line x1="0" x2={width} y1={base} y2={base} class="baseline" />
