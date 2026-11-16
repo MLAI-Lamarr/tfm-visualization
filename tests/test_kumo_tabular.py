@@ -310,6 +310,20 @@ def test_graph_hooks_match_model(graph, hooks):
     close_stream(out["layer_7_output"][:, 0], h["icl_block.layers.7.output"])
 
 
+@pytest.mark.parametrize("run", RUNS)
+def test_graph_column_attention_rollout(graph, run):
+    """encoder_0_col_attention = mean_h(rows <- points) @ mean_h(points <- train rows), from upstream's maps."""
+    t, out = train_size(run), run_graph(graph, graph_inputs(run))
+    rollout = out["encoder_0_col_attention"]  # (B, cells, rows, rows)
+    for b in range(rollout.shape[0]):
+        inducing = ref(run, "col0_inducing_probs", b)  # (cells, heads, points, train rows)
+        expected = ref(run, "col0_output_probs", b).mean(1) @ inducing.mean(1)
+        cells = expected.shape[0]
+        close(rollout[b, :cells, :, :t], expected)
+        close(rollout[b, :cells].sum(-1), np.ones(rollout.shape[1:3])[:cells], atol=1e-5)
+    assert (rollout[..., t:] == 0).all()
+
+
 @pytest.fixture(scope="module")
 def onnx_session(tmp_path_factory):
     return onnx_parity.onnx_session(kumo_tabular.build(), tmp_path_factory.mktemp("onnx"))

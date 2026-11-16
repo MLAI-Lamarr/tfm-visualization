@@ -65,6 +65,9 @@ KINDS = {
     "point_head_vectors": (("batch", "cells", "heads", "points", "dim"), ("from",)),
     "point_row_attention": (("batch", "cells", "heads", "points", "rows"), ("from",)),  # points attend to rows
     "row_point_attention": (("batch", "cells", "heads", "rows", "points"), ("from",)),  # rows attend to points
+    # rows x train rows per cell through the inducing points: mean over heads of from_points (rows <-
+    # points) times mean over heads of to_points (points <- rows), an attention rollout
+    "induced_attention": (("batch", "cells", "rows", "rows"), ("to_points", "from_points")),
     # operation kinds
     "query": (HEAD_VECTORS, ("from",)),
     "key": (HEAD_VECTORS, ("from",)),

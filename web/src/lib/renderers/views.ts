@@ -38,7 +38,8 @@ export const PER_CELL = new Set<Kind>([
 	'point_vectors',
 	'point_head_vectors',
 	'point_row_attention',
-	'row_point_attention'
+	'row_point_attention',
+	'induced_attention'
 ]);
 
 /** Kinds that show one token of a row: their part gets the token pager */
@@ -84,6 +85,8 @@ export function rowView(kind: Kind, t: TensorData, sel: Selection): MatrixView |
 			return sel.cell < d[1] ? { rows: d[4], cols: d[3], get: (r, c) => at(t, 0, sel.cell, sel.head, c, r) } : null;
 		case 'row_point_attention': // (batch, cells, heads, rows, points)
 			return sel.cell < d[1] ? { rows: d[3], cols: d[4], get: (r, c) => at(t, 0, sel.cell, sel.head, r, c) } : null;
+		case 'induced_attention': // (batch, cells, rows, rows): the selected cell's queries × keys
+			return sel.cell < d[1] ? { rows: d[2], cols: d[3], get: (r, c) => at(t, 0, sel.cell, r, c) } : null;
 		default:
 			return null;
 	}

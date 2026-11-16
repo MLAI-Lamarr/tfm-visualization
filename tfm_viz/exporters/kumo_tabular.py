@@ -124,6 +124,8 @@ HOOKS: list[Hook] = [
 EXTRA_OUTPUTS = {
     "preprocess_num_columns": ("batch",),
     "embedding_cell_features": ("batch", "features", "group"),
+    # the column attention's rollout through the inducing points (structure kind induced_attention)
+    **{f"encoder_{e}_col_attention": ("batch", "features", "rows", "rows") for e in range(ENCODER_LAYERS)},
 }
 READOUT_AXES = {"logits": ("rows", "batch", "classes"), "probs": ("rows", "batch", "classes"),
                 "pred": ("rows", "batch"), "accuracy": ("batch",)}
@@ -135,6 +137,15 @@ OUTPUT_AXES = {
 }
 OUTPUT_NAMES = list(OUTPUT_AXES)
 DYNAMIC = {"rows", "batch", "features", "tokens"}
+
+
+def induced_attention(to_points: torch.Tensor, from_points: torch.Tensor) -> torch.Tensor:
+    """How much each row reads from each train row through a cell's inducing points: the
+    head-averaged rows <- points map times the head-averaged points <- rows map (attention rollout).
+    The heads are averaged before the product because W_O and the inducing block's MLP mix them
+    between the two steps. to_points (B, C, H, M, R), from_points (B, C, H, R, M) -> (B, C, R, R);
+    rows sum to 1, columns of test rows are 0 (no inducing point attends to them)."""
+    return from_points.mean(dim=2) @ to_points.mean(dim=2)
 
 
 class KumoGraph(nn.Module):
@@ -163,6 +174,9 @@ class KumoGraph(nn.Module):
         valid = torch.arange(group.shape[1], device=x.device)[None, :, None] < num_columns[:, None, None]
         outputs["preprocess_num_columns"] = num_columns
         outputs["embedding_cell_features"] = torch.where(valid, features, -1)
+        for e in range(ENCODER_LAYERS):
+            outputs[f"encoder_{e}_col_attention"] = induced_attention(
+                outputs[f"encoder_{e}_col_inducing_probs"], outputs[f"encoder_{e}_col_probs"])
 
         decode = self.model.icl_block.decode
         for l, probe in enumerate(PROBES):
@@ -242,6 +256,9 @@ def structure() -> dict:
                            stage("v", "Value (inducing points)", f"{enc}_col_v", "point_head_vectors",
                                  r"v = \operatorname{RMSNorm}(H)\, W_V"),
                        ]),
+                 stage("col_attention", "Column attention", f"{enc}_col_attention", "induced_attention",
+                       r"\bar{P}_{\text{rows} \leftarrow \text{points}}\ \bar{P}_{\text{points} \leftarrow \text{rows}},\ \ \bar{P} = \operatorname{mean}_h P_h",
+                       inputs={"to_points": "inducing", "from_points": "col_probs"}, part=col),
                  stage("col_attn_out", "Attention output", f"{enc}_col_attn_out", "cell_vectors",
                        r"\operatorname{concat}(\text{heads})\, W_O", inputs={"from": "col_probs"}, part=col),
                  stage("col_residual", "Add", f"{enc}_col_attn_residual", "residual_add", r"h = x + \operatorname{attn}(x)",
@@ -352,6 +369,10 @@ def build() -> ExportSpec:
                                            "cells past preprocess_num_columns",
                 "encoder_{e}_col_*": "column attention per cell: 128 inducing points attend to the train rows "
                                      "(col_inducing_*), then every row attends to the updated points (col_*)",
+                "encoder_{e}_col_attention": "(batch, cells, rows, rows) attention rollout through the inducing "
+                                             "points: mean over heads of col_probs times mean over heads of "
+                                             "col_inducing_probs; how much each row reads from each train row "
+                                             "(an approximation: W_O and the MLP mix heads in between)",
                 "encoder_{e}_row_*": "row attention over [4 readout tokens, cells] of each row; the last layer "
                                      "updates only the readout tokens",
                 "*_q_scale": "(batch, heads) the query's length scale a_h · log(valid keys)",

@@ -28,9 +28,10 @@ export type Kind =
 	| 'point_vectors' // (batch, cells, points, dim) learned (inducing) points per cell
 	| 'point_head_vectors' // (batch, cells, heads, points, dim)
 	| 'point_row_attention' // (batch, cells, heads, points, rows) points attend to rows
-	| 'row_point_attention'; // (batch, cells, heads, rows, points) rows attend to points
+	| 'row_point_attention' // (batch, cells, heads, rows, points) rows attend to points
+	| 'induced_attention'; // (batch, cells, rows, rows) {to_points, from_points}, rollout through the points
 /** Input slots of the kinds: shape kinds and query / key / value take `from` */
-export type Slot = 'from' | 'query' | 'key' | 'scores' | 'probs' | 'value' | 'x' | 'sublayer';
+export type Slot = 'from' | 'query' | 'key' | 'scores' | 'probs' | 'value' | 'x' | 'sublayer' | 'to_points' | 'from_points';
 /** What a section of the forward pass does */
 export type SectionRole = 'preprocessing' | 'embedding' | 'layer' | 'prediction';
 /** Where a logit lens' per-layer readouts come from */

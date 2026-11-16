@@ -33,7 +33,8 @@ export const RENDERERS: Record<Kind, Component<RendererProps>> = {
 	point_vectors: PointMatrix,
 	point_head_vectors: PointMatrix,
 	point_row_attention: RowAttention,
-	row_point_attention: RowAttention
+	row_point_attention: RowAttention,
+	induced_attention: RowMatrix // provisional: rows × rows strips of the selected cell (AttentionMatrix in step 3)
 };
 
 export { PER_CELL, PER_HEAD, PER_TOKEN, rowValues, rowView } from './views.ts';
