@@ -1,6 +1,6 @@
 """Contract between the exporters and the web frontend: every model's structure spec only names
 graph inputs and outputs that exist, with the rank its kind has, and the frontend knows the same
-kinds, input slots, section roles and input bindings (web/src/lib/types.ts; the TypeScript compiler then
+kinds, input slots, section roles, modules and input bindings (web/src/lib/types.ts; the TypeScript compiler then
 checks that every kind has a renderer and every role a presentation)."""
 import re
 
@@ -9,7 +9,7 @@ import torch
 
 from tfm_viz import ROOT
 from tfm_viz.exporters import REGISTRY
-from tfm_viz.structure import INPUT_BINDINGS, KINDS, LENS_SOURCES, SECTION_ROLES, stage, validate_structure
+from tfm_viz.structure import INPUT_BINDINGS, KINDS, LENS_SOURCES, MODULES, SECTION_ROLES, stage, validate_structure
 
 TYPES_TS = ROOT / "web" / "src" / "lib" / "types.ts"
 
@@ -33,7 +33,7 @@ def test_structure_matches_graph(model):
 
 @pytest.mark.parametrize("name, values", [("Kind", KINDS), ("Slot", {s for _, slots in KINDS.values() for s in slots}),
                                           ("SectionRole", SECTION_ROLES), ("InputBinding", INPUT_BINDINGS),
-                                          ("LensSource", LENS_SOURCES)])
+                                          ("LensSource", LENS_SOURCES), ("Module", MODULES)])
 def test_frontend_knows_vocabulary(name, values):
     assert ts_union(name) == set(values)
 
@@ -62,7 +62,34 @@ def test_residual_add_takes_the_shape_of_x():
     stages = [stage("cells", "Cells", "cells", "cell_vectors"),
               stage("sum", "Sum", "sum", "residual_add", inputs={"x": "cells", "sublayer": "cells"})]
     structure = {"inputs": {}, "final": {"probs": "p", "pred": "p", "accuracy": "p"},
-                 "sections": [{"id": "s", "title": "S", "role": "layer", "per_layer": False, "stages": stages}]}
+                 "modules": {m: {"description": m} for m in ("input", "icl", "output")},
+                 "sections": [{"id": m, "title": m, "role": "layer", "module": m, "per_layer": False,
+                               "stages": stages if m == "icl" else []} for m in ("input", "icl", "output")]}
     assert validate_structure(structure, [], {"cells": 4, "sum": 4, "p": 1}) == []
     errors = validate_structure(structure, [], {"cells": 4, "sum": 3, "p": 1})
     assert any("'sum' has rank 3, kind 'cell_vectors' needs 4" in e for e in errors)
+
+
+def test_validate_structure_checks_modules():
+    def section(id, module, title="S", per_layer=False):
+        return {"id": id, "title": title, "role": "layer", "module": module, "per_layer": per_layer,
+                "layers": {"count": 1, "heads": 1}, "stages": []}
+
+    def errors(sections, modules=("input", "icl", "output")):
+        structure = {"inputs": {}, "final": {"probs": "p", "pred": "p", "accuracy": "p"},
+                     "modules": {m: {"description": m} for m in modules}, "sections": sections}
+        return validate_structure(structure, [], {"p": 1})
+
+    good = [section("a", "input"), section("b", "input"), section("c", "compression", "Compression layer", True),
+            section("d", "icl", "ICL layer", True), section("e", "output")]
+    assert errors(good, MODULES) == []
+    assert errors([s for s in good if s["module"] != "compression"]) == []  # compression is optional
+    assert any("module 'input' comes after 'icl'" in e
+               for e in errors([section("a", "input"), section("d", "icl"), section("b", "input"), section("e", "output")]))
+    assert any("no section in module 'output'" in e for e in errors(good[:4], MODULES))
+    assert any("unknown module 'decoder'" in e for e in errors([*good, section("f", "decoder")], MODULES))
+    assert any("'compression' has no description" in e for e in errors(good))
+    assert any("'compression' is described but no section uses it" in e
+               for e in errors([s for s in good if s["module"] != "compression"], MODULES))
+    assert any("is titled 'ICL layer', not 'Layer'" in e
+               for e in errors([good[0], section("d", "icl", "Layer", True), good[4]]))

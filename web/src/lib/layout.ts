@@ -8,7 +8,8 @@ import type { RowLine } from '#lib/state/app.svelte.ts';
 export const LAYOUT = {
 	row: 32, // a row (tall enough for three sub-strips), or a collapsed gap line
 	split: 16, // the train/test border
-	section: 26, // section titles (Preprocessing, Layer 3, ...)
+	module: 34, // module bars (Input Module, ...): title on a tab above a line, then a gap to the section titles
+	section: 26, // section titles (Preprocessing, ICL layer 3, ...)
 	part: 22, // part titles (Attention, MLP) and head pager
 	arc: 22, // residual arcs
 	head: 30 // column titles and the table header
@@ -19,7 +20,7 @@ export const layoutStyle = Object.entries(LAYOUT)
 	.join('; ');
 
 /** Height of the headers above the first line */
-export const HEADER_HEIGHT = LAYOUT.section + LAYOUT.part + LAYOUT.arc + LAYOUT.head;
+export const HEADER_HEIGHT = LAYOUT.module + LAYOUT.section + LAYOUT.part + LAYOUT.arc + LAYOUT.head;
 
 export const lineHeight = (line: RowLine) => (line.kind === 'border' ? LAYOUT.split : LAYOUT.row);
 

@@ -64,9 +64,16 @@
 		padding: 12px 16px;
 		border-bottom: 1px solid var(--border);
 	}
+	/* in the Lamarr Institute's colors: purple, magenta, blue as in its logo */
 	h1 {
-		font-size: 18px;
+		font-size: 24px;
+		font-weight: 700;
+		letter-spacing: 0.01em;
 		margin: 0;
+		background: linear-gradient(90deg, var(--lamarr-purple), var(--lamarr-magenta) 45%, var(--lamarr-blue));
+		-webkit-background-clip: text;
+		background-clip: text;
+		color: transparent;
 	}
 	.model {
 		display: flex;

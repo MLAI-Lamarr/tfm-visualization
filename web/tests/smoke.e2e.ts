@@ -28,13 +28,19 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	await page.getByRole('button', { name: 'Expand Preprocessing' }).click();
 	await expect(page.locator('.stage')).toHaveCount(12);
 	await expect(page.locator('[data-section]')).toHaveCount(4);
+	// the sections under their module bars; TabPFN v1 has no compression module
+	await expect(page.locator('[data-module] .module-bar')).toHaveText(['Input Module', 'ICL Module', 'Output Module']);
+	await expect(page.locator('[data-module="input"] [data-section]')).toHaveCount(2);
+	await page.locator('[data-module="icl"] .module-bar').hover();
+	await expect(page.getByRole('tooltip')).toContainText('ICL Module');
+	await expect(page.getByRole('tooltip')).toContainText('attends to the train rows');
 	// preprocessing, embedding, attention, MLP, prediction, logit lens
 	await expect(page.locator('[data-part]')).toHaveCount(6);
 	await expect(page.locator('.arc')).toHaveCount(2); // residual arcs into both add & norm columns
-	await page.getByRole('button', { name: 'Collapse Layer' }).click();
+	await page.getByRole('button', { name: 'Collapse ICL layer' }).click();
 	await expect(page.locator('[data-section="layer"] .stage')).toHaveCount(1);
 	await expect(page.locator('.arc')).toHaveCount(0);
-	await page.getByRole('button', { name: 'Expand Layer' }).click();
+	await page.getByRole('button', { name: 'Expand ICL layer' }).click();
 	await expect(page.locator('[data-section="layer"] .stage')).toHaveCount(6);
 	// the scores matrix: an arrow from each listed train row's K (rows 40-49), one from the brace for
 	// the collapsed rows 0-39 and one from the first test row's Q, into that row; the attention
@@ -78,7 +84,7 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	// navigation: layer pager (header and logit-lens summary), head pager, enlarged stage
 	await page.getByRole('button', { name: 'Layer 6' }).click();
 	await expect(page.getByTestId('layer')).toHaveText('Layer 6 / 12');
-	await expect(page.locator('[data-section="layer"] h2')).toHaveText('Layer 6');
+	await expect(page.locator('[data-section="layer"] h2')).toHaveText('ICL layer 6');
 	await page.getByRole('button', { name: 'Next layer' }).click();
 	await expect(page.getByTestId('layer')).toHaveText('Layer 7 / 12');
 	for (const head of [1, 2, 3]) {
@@ -86,11 +92,11 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 		await expect(page.getByTestId('head')).toHaveText(`Head ${head + 1} / 4`);
 	}
 	await page.locator('[data-stage="qkv-scores"] .title').click();
-	await expect(page.getByRole('dialog')).toContainText('Layer 7 · Query / Key / Value');
+	await expect(page.getByRole('dialog')).toContainText('ICL layer 7 · Query / Key / Value');
 	await expect(page.getByTestId('qkv').locator('canvas')).toHaveCount(3);
 	await page.keyboard.press('Escape');
 	await page.locator('[data-stage="probs"] .title').click();
-	await expect(page.getByRole('dialog')).toContainText('Layer 7 · Attention');
+	await expect(page.getByRole('dialog')).toContainText('ICL layer 7 · Attention');
 	await expect(page.getByRole('dialog')).toContainText('Head 4 / 4');
 	// probabilities, then context and attention output over every row, joined at the pinned row
 	await expect(page.getByTestId('attention-steps').locator('[data-step]')).toHaveCount(3);
@@ -122,14 +128,14 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 
 	// add & norm breakdown: every step as a row-aligned column
 	await page.locator('[data-stage="post_attn"] .title').click();
-	await expect(page.getByRole('dialog')).toContainText('Layer 5 · Add & norm');
+	await expect(page.getByRole('dialog')).toContainText('ICL layer 5 · Add & norm');
 	await expect(page.getByTestId('breakdown').locator('[data-step]')).toHaveCount(7);
 	await expect(page.getByTestId('breakdown').locator('canvas').first()).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('dialog')).toBeHidden();
 	// clicking a residual arc's label opens the same breakdown, starting with the pinned row's math
 	await page.locator('[data-section="layer"] .residual text').last().click();
-	await expect(page.getByRole('dialog')).toContainText('Layer 5 · Add & norm');
+	await expect(page.getByRole('dialog')).toContainText('ICL layer 5 · Add & norm');
 	await expect(page.getByTestId('breakdown-math')).toContainText('The computation for test row 53');
 	await expect(page.getByTestId('breakdown-math').locator('.formula')).toHaveCount(7);
 	await page.keyboard.press('Escape');

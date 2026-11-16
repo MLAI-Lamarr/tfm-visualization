@@ -90,16 +90,16 @@ test('a strip click opens the row dialog; inputs lead upstream, rows step', asyn
 test('Q / K / V and add & norm strips show their computation', async ({ page }) => {
 	await page.getByRole('button', { name: 'Next layer' }).click(); // layer 2: its input is layer 1's output
 	await clickStrip(page, 'qkv-scores', 47);
-	await expect(dialog(page).locator('h2')).toHaveText('Layer 2 · Query / Key / Value');
+	await expect(dialog(page).locator('h2')).toHaveText('ICL layer 2 · Query / Key / Value');
 	await expect(dialog(page)).toContainText('head 1');
 	await expect(dialog(page).locator('[data-group="output"]')).toHaveCount(3);
 	// Q, K, V are what this dialog computes: their formulas, no links back to the dialog itself
 	await expect(dialog(page).locator('[data-group="output"] button')).toHaveCount(0);
 	await expect(dialog(page).locator('[data-group="output"] .formula annotation').first()).toHaveText('Q = x W_Q');
-	await expect(dialog(page).locator('[data-group="input"]')).toContainText('Layer 1 · Add & norm');
+	await expect(dialog(page).locator('[data-group="input"]')).toContainText('ICL layer 1 · Add & norm');
 
 	await dialog(page).locator('[data-group="input"] button').click();
-	await expect(dialog(page).locator('h2')).toHaveText('Layer 1 · Add & norm');
+	await expect(dialog(page).locator('h2')).toHaveText('ICL layer 1 · Add & norm');
 	await expect(page.getByTestId('layer')).toHaveText('Layer 1 / 12');
 	// inputs h and MLP output; residual, mean, std, normalized; the output
 	await expect(dialog(page).locator('[data-group="input"]')).toHaveCount(2);

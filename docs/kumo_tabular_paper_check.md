@@ -25,14 +25,14 @@ something else than the text says; **not shown** = out of scope, with the reason
 
 | Claim | Where in the app | Status |
 |---|---|---|
-| "Alternating two kinds of attention multiple times" (figure: K times) | Encoder layer 1 … 4 pager, each with the parts Column attention and Row attention | shown |
+| "Alternating two kinds of attention multiple times" (figure: K times) | Compression layer 1 … 4 pager (the encoder, Compression Module), each with the parts Column attention and Row attention | shown |
 | "Column attention looks down a single column … via induced self-attention. Its cost therefore grows linearly with the number of rows." | Column attention, per cell: the flow shows the rows × rows rollout through the inducing points (`encoder_{e}_col_attention`, head-averaged; arrows from the cell's strips, ribbons on); its dialog folds in the real maps: Inducing points ← rows (128 points attend to the train rows), Rows ← inducing points (every row attends to the 128 updated points), the updated points | shown; the linear cost follows from the 128 fixed inducing points (not measured) |
 | Only context rows are keys of column attention (figure: "context rows only") | Column attention matrix: test-row key columns are 0 and shaded; Inducing points ← rows: test rows are empty (no keys); `test_graph_column_attention_rollout` | shown |
 | "Row attention looks across the tokens of a single row … with rotary positions to tell columns apart" | Row attention → Token attention: the pinned row's token × token matrix of the selected head, level with that row, arrows from the row's token sub-strips (selected query and every key); dialog: strips of the selected token over every row's tokens, the pinned row's matrix; breakdown: Query + RoPE, Key + RoPE | shown |
 | Figure: learned query gate, optional (row attention only) | Token attention breakdown: Gate `1 + tanh(g(q))` | shown |
 | "Four learnable [CLS] tokens join each row and act as the final readout of a row" | Token headers: CLS 1 … 4, then the cells; Row embedding → Row vector `concat(RMSNorm(readout tokens))` | shown |
 | Figure: "[CLS] skip column attention" | Tokens stage `[readout tokens, cells]` after the column block | shown, checked (`test_claim_cls_tokens_skip_column_attention`) |
-| Figure: "Row attn K: read-out, queries: [CLS] only" | Encoder layer 4: cell tokens show "readouts only" | shown, checked (`test_claim_last_row_attention_reads_out_cls_only`) |
+| Figure: "Row attn K: read-out, queries: [CLS] only" | Compression layer 4: cell tokens show "readouts only" | shown, checked (`test_claim_last_row_attention_reads_out_cls_only`) |
 | "After this row compression, the cost of the final stage no longer depends on the number of columns" | the ICL layers work on one 512-d vector per row | shown |
 
 ## In-context learning

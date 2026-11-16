@@ -124,8 +124,15 @@ def structure(num_heads: int, max_features: int, max_classes: int) -> dict:
         "logit_lens": {"section": "layer", "source": "trained",
                        "accuracy": "layer_{layer}_probe_accuracy", "probs": "layer_{layer}_probe_probs"},
         "final": {"probs": "final_probs", "pred": "final_pred", "accuracy": "final_accuracy"},
+        "modules": {
+            "input": {"description": "Normalizes the raw features with train statistics and embeds each row, "
+                                     "plus its label on train rows, as one 512-d vector."},
+            "icl": {"description": "12 post-norm transformer layers over the rows: every row attends to the "
+                                   "train rows only, so test rows learn from the labelled examples in context."},
+            "output": {"description": "The decoder turns each test row's final vector into class probabilities."},
+        },
         "sections": [
-            {"id": "preprocess", "title": "Preprocessing", "role": "preprocessing", "per_layer": False, "stages": [
+            {"id": "preprocess", "title": "Preprocessing", "role": "preprocessing", "module": "input", "per_layer": False, "stages": [
                 stage("normalized", "Normalize", "preprocess_normalized", "row_vectors",
                       r"\frac{x - \mu_{\text{train}}}{\sigma_{\text{train}}}", inputs={"from": SECTION_INPUT}),
                 stage("used_features", "Drop constant features", "preprocess_used_features", "feature_mask",
@@ -135,11 +142,11 @@ def structure(num_heads: int, max_features: int, max_classes: int) -> dict:
                 stage("model_input", "Model input", "preprocess_output", "row_vectors",
                       r"x \cdot \frac{100}{\#\text{used}},\ \text{zero-padded to } 100", inputs={"from": "outliers_removed"}),
             ]},
-            {"id": "embedding", "title": "Embedding", "role": "embedding", "per_layer": False, "stages": [
+            {"id": "embedding", "title": "Embedding", "role": "embedding", "module": "input", "per_layer": False, "stages": [
                 stage("embedding", "Embedding", "embedding", "row_vectors", r"x W_x + y W_y \quad (y \text{ on train rows only})",
                       inputs={"from": SECTION_INPUT}),
             ]},
-            {"id": "layer", "title": "Layer", "role": "layer", "per_layer": True,
+            {"id": "layer", "title": "ICL layer", "role": "layer", "module": "icl", "per_layer": True,
              "layers": {"count": NUM_LAYERS, "heads": num_heads}, "stages": [
                 *attention_stages("layer_{layer}_attn"),
                 stage("post_attn", "Add & norm", "layer_{layer}_post_attn", "add_norm",
@@ -156,7 +163,7 @@ def structure(num_heads: int, max_features: int, max_classes: int) -> dict:
                                                    ("layer_{layer}_mlp_out", "MLP output"),
                                                    "layer_{layer}_mlp", "layer_{layer}_output")),
             ]},
-            {"id": "final", "title": "Prediction", "role": "prediction", "per_layer": False, "stages": [
+            {"id": "final", "title": "Prediction", "role": "prediction", "module": "output", "per_layer": False, "stages": [
                 stage("final", "Prediction", "final_probs", "class_probs", r"\operatorname{softmax}\left(\frac{\operatorname{decoder}(x)}{0.8}\right)",
                       inputs={"from": SECTION_INPUT}),
             ]},

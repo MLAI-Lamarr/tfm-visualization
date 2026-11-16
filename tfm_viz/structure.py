@@ -13,9 +13,11 @@ and each section role is shown (web/src/lib/renderers/index.ts, web/src/lib/view
                                             # group; features = output (batch, cells, group) int64,
                                             # the original feature index of each group member (-1
                                             # for unused cells), count = output (batch,) valid cells
+      "modules":    {module: {"description": str}}  # every module the sections use: what it does
+                                            # in this model (the frontend fixes the titles)
       "sections":   [section, ...]
     }
-    section = {"id", "title", "role", "per_layer": bool, "stages": [stage, ...],  # plus, optionally:
+    section = {"id", "title", "role", "module", "per_layer": bool, "stages": [stage, ...],  # plus, optionally:
                "layers": {"count": int, "heads": int},  # per-layer sections: their layer count and
                                                         # the heads of their per-head stages
                "tokens": {"readout": int}}              # token sections: the first `readout`
@@ -29,7 +31,12 @@ and each section role is shown (web/src/lib/renderers/index.ts, web/src/lib/view
              "breakdown": [stage, ...]}   # the steps that compute this stage, in order
 
 Sections are the forward pass's blocks, in order; `role` (SECTION_ROLES) says what the block
-does. Output names may contain "{layer}", expanded for every layer of the section when it is per
+does, `module` (MODULES) which of the model's modules it belongs to: input (preprocessing and
+embedding), compression (an optional block before the ICL layers that turns a row's cells into one
+row vector: column and feature attention; feature attention inside every ICL layer stays a part of
+the ICL layer), icl (the attention layers over rows) and output (decoding). Modules come in that
+order, each in consecutive sections; every one but compression is required. A per-layer section is
+titled "<module name> layer" (MODULES), e.g. "ICL layer". Output names may contain "{layer}", expanded for every layer of the section when it is per
 layer (each per-layer section counts its own layers).
 
 `formula` is LaTeX as KaTeX renders it (inline math, no $ delimiters; words in \\text{}): a short
@@ -82,6 +89,11 @@ SHAPE_KINDS = {k for k, (_, slots) in KINDS.items() if slots == ("from",)} - {"q
 
 # What a section of the forward pass does
 SECTION_ROLES = {"preprocessing", "embedding", "layer", "prediction"}
+
+# The modules sections are grouped into, in forward-pass order: id -> name (the frontend's titles
+# are "<name> Module"; per-layer sections are titled "<name> layer")
+MODULES = {"input": "Input", "compression": "Compression", "icl": "ICL", "output": "Output"}
+OPTIONAL_MODULES = {"compression"}
 
 # Where a logit lens' per-layer readouts come from
 LENS_SOURCES = {
@@ -192,6 +204,7 @@ def validate_structure(structure: dict, input_names: list[str], output_ranks: di
             if output_ranks.get(name, rank) != rank:
                 errors.append(f"cells: output {name!r} must have rank {rank}")
 
+    errors += validate_modules(structure)
     for section in structure["sections"]:
         if section.get("role") not in SECTION_ROLES:
             errors.append(f"section {section['id']}: unknown role {section.get('role')!r}")
@@ -231,4 +244,30 @@ def validate_structure(structure: dict, input_names: list[str], output_ranks: di
         elif kind is not None and output_ranks[name] != len(KINDS[kind][0]):
             errors.append(f"output {name!r} has rank {output_ranks[name]}, kind {kind!r} needs "
                           f"{len(KINDS[kind][0])} {KINDS[kind][0]}")
+    return errors
+
+
+def validate_modules(structure: dict) -> list[str]:
+    """Every section names a module; modules come in MODULES order, each in consecutive sections, all
+    but the optional ones present, each described; per-layer sections are titled "<name> layer"."""
+    errors = []
+    order = list(MODULES)
+    used = []
+    for section in structure["sections"]:
+        module = section.get("module")
+        if module not in MODULES:
+            errors.append(f"section {section['id']}: unknown module {module!r}")
+            continue
+        if used and order.index(module) < order.index(used[-1]):
+            errors.append(f"section {section['id']}: module {module!r} comes after {used[-1]!r}")  # or is split
+        if not used or used[-1] != module:
+            used.append(module)
+        if section.get("per_layer") and section.get("title") != f"{MODULES[module]} layer":
+            errors.append(f"section {section['id']}: a per-layer section of module {module!r} is titled "
+                          f"{MODULES[module] + ' layer'!r}, not {section.get('title')!r}")
+    errors += [f"modules: no section in module {m!r}" for m in MODULES if m not in OPTIONAL_MODULES and m not in used]
+    described = structure.get("modules", {})
+    errors += [f"modules: {m!r} has no description" for m in dict.fromkeys(used)
+               if not (described.get(m) or {}).get("description")]
+    errors += [f"modules: {m!r} is described but no section uses it" for m in described if m not in used]
     return errors

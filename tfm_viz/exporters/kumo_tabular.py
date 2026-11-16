@@ -208,8 +208,18 @@ def structure() -> dict:
         "logit_lens": {"section": "layer", "source": "final_head",
                        "accuracy": "layer_{layer}_probe_accuracy", "probs": "layer_{layer}_probe_probs"},
         "cells": {"section": "encoder", "features": "embedding_cell_features", "count": "preprocess_num_columns"},
+        "modules": {
+            "input": {"description": "Standardizes the raw features with train statistics and embeds every "
+                                     "group of 3 features as one 128-d cell, plus the label on train rows."},
+            "compression": {"description": "4 encoder layers attend over the rows per cell (column attention, "
+                                           "through inducing points) and over a row's cells (row attention); "
+                                           "the 4 readout tokens become one 512-d row vector."},
+            "icl": {"description": "12 pre-norm transformer layers over the row vectors: every row attends to "
+                                   "the train rows only, so test rows learn from the labelled examples in context."},
+            "output": {"description": "The final norm and head turn each test row's vector into class probabilities."},
+        },
         "sections": [
-            {"id": "preprocess", "title": "Preprocessing", "role": "preprocessing", "per_layer": False, "stages": [
+            {"id": "preprocess", "title": "Preprocessing", "role": "preprocessing", "module": "input", "per_layer": False, "stages": [
                 stage("used_features", "Drop constant features", "preprocess_used_features", "feature_mask",
                       r"\text{keep } x_j \text{ if some train } x_{ij} \neq x_{1j}", inputs={"from": SECTION_INPUT}),
                 stage("standardized", "Standardize", "preprocess_standardized", "row_vectors",
@@ -222,14 +232,14 @@ def structure() -> dict:
                 stage("model_input", "Model input", "preprocess_output", "row_vectors",
                       r"[\,x_{\text{kept}},\ 0\,]", inputs={"from": "sigma_clipped"}),
             ]},
-            {"id": "cells", "title": "Cell embedding", "role": "embedding", "per_layer": False, "stages": [
+            {"id": "cells", "title": "Cell embedding", "role": "embedding", "module": "input", "per_layer": False, "stages": [
                 stage("cell_tokens", "Cell tokens", "embedding_cell_tokens", "cell_vectors",
                       r"\sum_g W \left[\sin(x_g f_g), \cos(x_g f_g)\right] + b + W_{\text{nan}}\, m_g,\ \ x_g = \bar{x}_{\text{train}} \text{ where missing}",
                       inputs={"from": SECTION_INPUT}),
                 stage("cells", "+ Label", "embedding_cells", "cell_vectors", r"+\ y W_y \quad (\text{train rows})",
                       inputs={"from": "cell_tokens"}),
             ]},
-            {"id": "encoder", "title": "Encoder layer", "role": "layer", "per_layer": True,
+            {"id": "encoder", "title": "Compression layer", "role": "layer", "module": "compression", "per_layer": True,
              "layers": {"count": ENCODER_LAYERS, "heads": ENCODER_HEADS}, "tokens": {"readout": READOUT_TOKENS},
              "stages": [
                  stage("cells_in", "Cells", f"{enc}_col_input", "cell_vectors", r"x_{\text{cells}}",
@@ -293,13 +303,13 @@ def structure() -> dict:
                  stage("row_output", "Add", f"{enc}_row_output", "residual_add", r"h + \operatorname{MLP}(h)",
                        inputs={"x": "row_residual", "sublayer": "row_mlp"}, part=row),
              ]},
-            {"id": "rows", "title": "Row embedding", "role": "embedding", "per_layer": False, "stages": [
+            {"id": "rows", "title": "Row embedding", "role": "embedding", "module": "compression", "per_layer": False, "stages": [
                 stage("row_vector", "Row vector", "row_embedding", "row_vectors",
                       r"\operatorname{concat}_{t=1}^{4} \operatorname{RMSNorm}(\text{readout}_t)", inputs={"from": SECTION_INPUT}),
                 stage("icl_input", "+ Label", "icl_input", "row_vectors", r"+\ y W_y \quad (\text{train rows})",
                       inputs={"from": "row_vector"}),
             ]},
-            {"id": "layer", "title": "ICL layer", "role": "layer", "per_layer": True,
+            {"id": "layer", "title": "ICL layer", "role": "layer", "module": "icl", "per_layer": True,
              "layers": {"count": ICL_LAYERS, "heads": ICL_HEADS}, "stages": [
                  *attention_stages(
                      "layer_{layer}_attn", q=r"\tilde{Q} = \operatorname{RMSNorm}(\operatorname{RMSNorm}(x)\, W_Q) \cdot a_h \log n_{\text{train}}",
@@ -330,7 +340,7 @@ def structure() -> dict:
                  stage("output", "Add", "layer_{layer}_output", "residual_add", r"h + \operatorname{MLP}(h)",
                        inputs={"x": "attn_residual", "sublayer": "mlp_out"}, part="MLP"),
              ]},
-            {"id": "final", "title": "Prediction", "role": "prediction", "per_layer": False, "stages": [
+            {"id": "final", "title": "Prediction", "role": "prediction", "module": "output", "per_layer": False, "stages": [
                 stage("final", "Prediction", "final_probs", "class_probs", r"\operatorname{softmax}(\operatorname{head}(\operatorname{RMSNorm}(x)))",
                       inputs={"from": SECTION_INPUT}),
             ]},
