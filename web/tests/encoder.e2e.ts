@@ -63,6 +63,13 @@ test('shows every cell side by side, selects cells and tokens and shows the enco
 	await expect(tokenMatrix).toContainText('Token Attention · Row 52');
 	await expect(page.locator('[data-band-row="51"]')).toHaveClass(/pinned/);
 	await expect(page.getByTestId('row-dialog')).toBeHidden();
+	// a click on a token matrix row selects that query token (here the sixth: Cell 2), the headers follow
+	const tokenCanvas = tokenMatrix.locator('canvas');
+	const tbox = (await tokenCanvas.boundingBox())!;
+	const queries = Math.round(tbox.height / 22);
+	await tokenCanvas.click({ position: { x: 5, y: tbox.height * (5.5 / queries) } });
+	await expect(stage(page, 'tokens').locator('.sub.selected')).toHaveAttribute('data-sub', '5');
+	await expect(stage(page, 'tokens').getByRole('button', { name: /^Select Cell 2/ })).toHaveAttribute('aria-pressed', 'true');
 
 	// a click on a feature's header shows the cell that starts with it
 	await page.getByTitle('Show all 4 features').click();

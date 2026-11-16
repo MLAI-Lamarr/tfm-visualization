@@ -4,7 +4,8 @@
 	// (clamped to the column). Arrows come from the pinned row's token sub-strips in the tokens
 	// column to the left: the selected query token's (along the top of the row) and every key
 	// token's (along its bottom), into the selected token's matrix row; a ribbon carries that row on
-	// to the selected token in the next column. Hovering shows a cell's value. Enlarged: RowAttention
+	// to the selected token in the next column. A click on a matrix row selects that query token;
+	// hovering shows a cell's value. Enlarged: RowAttention
 	// (rows × tokens of the selected query, the pinned row's bars and matrix).
 	import { LAYOUT, linesHeight, rowLineCenter } from '#lib/layout.ts';
 	import { formatValue, robustMax } from '#lib/viz/domain.ts';
@@ -75,7 +76,8 @@
 
 	const describe = (q: number, k: number, v: number) => [
 		`${rowName(focus, ctx)}, head ${nr(head)}`,
-		`${ctx.tokenName(q)} → ${ctx.tokenName(k)}: ${formatValue(v)}`
+		`${ctx.tokenName(q)} → ${ctx.tokenName(k)}: ${formatValue(v)}`,
+		...(q === token ? [] : [`click: select ${ctx.tokenName(q)}`])
 	];
 	const label = $derived(`${stage.title}, head ${nr(head)}, ${rowName(focus, ctx)}: ${queries} query tokens × ${tokens} tokens`);
 </script>
@@ -109,7 +111,7 @@
 		<div class="matrix" style:left="{GUTTER}px" style:top="{top}px">
 			<div class="headline">Token Attention · {rowName(focus, ctx).replace(/ \(.*/, '')}</div>
 			<Heatmap view={matrix} kind="sequential" {domain} width={size.width} height={size.height}
-				focus={[{ row: token }]} {label} {describe} />
+				focus={[{ row: token }]} onpick={(q) => ctx.selectToken(q)} {label} {describe} />
 		</div>
 	</div>
 {/if}
