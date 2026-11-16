@@ -17,6 +17,12 @@ export interface RenderContext {
 	/** "Cell 2 · sepal width, …"; "Readout 1" or a cell's name */
 	cellName: (cell: number) => string;
 	tokenName: (token: number) => string;
+	/** readout tokens before the cells in token kinds, and the run's valid cells (0 and 1 without cells) */
+	readout: number;
+	cellCount: number;
+	/** select a cell (and its token), or a token (a readout token keeps the cell) */
+	selectCell: (cell: number) => void;
+	selectToken: (token: number) => void;
 	/** the pinned row (or the first test row) */
 	focus: number;
 	/** the row under the pointer */

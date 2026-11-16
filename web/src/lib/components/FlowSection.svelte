@@ -1,13 +1,15 @@
 <script lang="ts">
 	// One header group of the flow (a section of the structure): its title (with the layer pager for
 	// per-layer sections), its parts (consecutive columns with the same `part`; a part with
-	// per-head columns gets the head pager), the residual arcs and the columns (lib/flow.ts: one per
+	// per-head columns gets the head pager, one with single-cell or single-token columns the
+	// selected cell's or token's name), the residual arcs and the columns (lib/flow.ts: one per
 	// stage, Q / K / V of an attention share one). Collapsed, it
 	// shows only its last stage (its output) and no logit lens; sections where that changes nothing
 	// get no toggle. With a logit lens (SECTION_VIEW), a last part shows every layer's probe prediction per row.
 	import { nr } from '#lib/numbering.ts';
 	import { flowColumns, leadStage, type FlowColumn } from '#lib/flow.ts';
 	import { LAYOUT } from '#lib/layout.ts';
+	import { CELL_KINDS } from '#lib/renderers/cells.ts';
 	import { PER_CELL, PER_HEAD, PER_TOKEN } from '#lib/renderers/index.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import type { Section, Stage } from '#lib/types.ts';
@@ -22,7 +24,6 @@
 	const structure = $derived(app.manifest!.structure);
 	const cells = $derived(app.cells);
 	const names = $derived(app.dataset!.feature_names);
-	const tokens = $derived(cells ? cells.readout + cells.count : 0);
 	const logitLens = $derived(SECTION_VIEW[section.role].logitLens);
 	const collapsible = $derived(section.stages.length > 1 || logitLens);
 	const collapsed = $derived(collapsible && !!app.collapsed[section.id]);
@@ -38,8 +39,9 @@
 		return out.map((p) => ({
 			...p,
 			perHead: p.columns.some((c) => PER_HEAD.has(kind(c))),
-			perCell: p.columns.some((c) => PER_CELL.has(kind(c))),
-			perToken: p.columns.some((c) => PER_TOKEN.has(kind(c)))
+			// columns that show one cell or token (cell and token vectors show all of them side by side)
+			perCell: p.columns.some((c) => PER_CELL.has(kind(c)) && !CELL_KINDS.has(kind(c))),
+			perToken: p.columns.some((c) => PER_TOKEN.has(kind(c)) && !CELL_KINDS.has(kind(c)))
 		}));
 	});
 
@@ -120,22 +122,11 @@
 				<div class="part-title">
 					{#if part.title && !collapsed}<span class="name">{part.title}</span>{/if}
 					{#if part.perCell && cells}
-						<span class="pager selector" title={cellLabel(cells, app.cellIndex, names)}>
-							<button aria-label="Previous cell" disabled={app.cellIndex === 0}
-								onclick={() => app.selectCell(app.cellIndex - 1)}>‹</button>
-							<span data-testid="cell">{cellLabel(cells, app.cellIndex, names).replace(/^Cell \d+/, `Cell ${nr(app.cellIndex)} / ${cells.count}`)}</span>
-							<button aria-label="Next cell" disabled={app.cellIndex === cells.count - 1}
-								onclick={() => app.selectCell(app.cellIndex + 1)}>›</button>
-						</span>
+						<!-- the cell its single-cell columns show; pick another in a cell column's header or the table -->
+						<span class="selector" data-testid="cell" title={cellLabel(cells, app.cellIndex, names)}>{cellLabel(cells, app.cellIndex, names)}</span>
 					{/if}
 					{#if part.perToken && cells}
-						<span class="pager selector" title={tokenLabel(cells, app.token, names)}>
-							<button aria-label="Previous token" disabled={app.token === 0}
-								onclick={() => app.selectToken(app.token - 1)}>‹</button>
-							<span data-testid="token">{tokenLabel(cells, app.token, names)}</span>
-							<button aria-label="Next token" disabled={app.token === tokens - 1}
-								onclick={() => app.selectToken(app.token + 1)}>›</button>
-						</span>
+						<span class="selector" data-testid="token" title={tokenLabel(cells, app.token, names)}>{tokenLabel(cells, app.token, names)}</span>
 					{/if}
 					{#if part.perHead}
 						<span class="pager">
@@ -245,8 +236,9 @@
 		padding: 0 5px;
 		line-height: 16px;
 	}
-	/* the cell / token pager: its label (a cell's features) may be long */
-	.selector > span {
+	/* the selected cell / token: its label (a cell's features) may be long */
+	.selector {
+		color: var(--accent);
 		max-width: 220px;
 		overflow: hidden;
 		text-overflow: ellipsis;

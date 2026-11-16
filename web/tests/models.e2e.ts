@@ -41,8 +41,8 @@ test('switches models, keeping the input, and pages each section on its own', as
 	await icl.getByRole('button', { name: 'Next head' }).click();
 	await expect(icl.getByTestId('head')).toHaveText('Head 2 / 8');
 
-	// pre-norm residual adds get residual arcs: two per encoder block, two per ICL layer
-	await expect(encoder.locator('.residual')).toHaveCount(4);
+	// pre-norm residual adds get residual arcs: two per ICL layer (the encoder's adds fold into its output columns)
+	await expect(encoder.locator('.residual')).toHaveCount(0);
 	await expect(icl.locator('.residual')).toHaveCount(2);
 
 	// scores are colored per query row (Kumo's length scale gives whole rows large offsets)

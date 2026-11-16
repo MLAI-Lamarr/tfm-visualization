@@ -3,14 +3,16 @@
 	// with a breakdown shows the pinned row's computation (BreakdownMath), then its sub-steps, left to right, as wide row-aligned columns over
 	// the rows listed in the flow. A Q / K / V column shows its three matrices side by side, and an
 	// attention's probabilities are followed by what the flow leaves out (context, attention
-	// output) over every row, rows aligned, with arrows at the pinned row.
+	// output) over every row, rows aligned, with arrows at the pinned row. A column that steps of
+	// its part fold into (lib/flow.ts: cell and token parts) shows them below, row-aligned, ending
+	// in the stage itself. Views of one cell or token get a cell / token pager.
 	import Tex from '#lib/viz/Tex.svelte';
 	import { nr } from '#lib/numbering.ts';
 	import { afterAttention, flowColumns } from '#lib/flow.ts';
-	import { headCount } from '#lib/structure.ts';
+	import { cellLabel, headCount, shapeKind, tokenLabel } from '#lib/structure.ts';
 	import { heatmapSize } from '#lib/renderers/props.ts';
 	import { PER_HEAD, RENDERERS } from '#lib/renderers/index.ts';
-	import { ROW_ATTENTION } from '#lib/renderers/views.ts';
+	import { PER_CELL, PER_TOKEN, ROW_ATTENTION } from '#lib/renderers/views.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { lineHeight } from '#lib/layout.ts';
 	import { fill } from '#lib/tensor.ts';
@@ -31,6 +33,18 @@
 	const attention = $derived(
 		section && stage?.kind === 'attention_probs' ? [stage, ...afterAttention(section.stages, stage)] : null
 	);
+	/** the steps that fold into this column, then the stage itself */
+	const folded = $derived.by(() => {
+		const column = section && flowColumns(section.stages).find((c) => c.id === app.expanded?.stage);
+		return column?.kind === 'stage' && column.folded.length ? [...column.folded, column.stage] : [];
+	});
+	const shown = $derived([...(stage ? [stage] : []), ...(stage?.breakdown ?? []), ...folded]);
+	const kinds = $derived(section ? shown.map((s) => shapeKind(structure, section, s)) : []);
+	const cells = $derived(app.cells);
+	const names = $derived(app.dataset?.feature_names ?? []);
+	const perCell = $derived(!!cells && kinds.some((k) => PER_CELL.has(k)));
+	const perToken = $derived(!!cells && kinds.some((k) => PER_TOKEN.has(k)));
+	const tokenCount = $derived(cells ? cells.readout + cells.count : 0);
 	const heads = $derived(headCount(section));
 	const head = $derived(app.headOf(section));
 	const layer = $derived(section ? app.layerOf(section) : 0);
@@ -60,6 +74,20 @@
 				</h2>
 				{#if stage?.formula && !attention}<div class="formula"><Tex tex={stage.formula} /></div>{/if}
 			</div>
+			{#if perCell && cells}
+				<div class="pager selector">
+					<button aria-label="Previous cell" disabled={app.cellIndex === 0} onclick={() => app.selectCell(app.cellIndex - 1)}>‹</button>
+					<span data-testid="dialog-cell" title={cellLabel(cells, app.cellIndex, names)}>{cellLabel(cells, app.cellIndex, names)}</span>
+					<button aria-label="Next cell" disabled={app.cellIndex === cells.count - 1} onclick={() => app.selectCell(app.cellIndex + 1)}>›</button>
+				</div>
+			{/if}
+			{#if perToken && cells}
+				<div class="pager selector">
+					<button aria-label="Previous token" disabled={app.token === 0} onclick={() => app.selectToken(app.token - 1)}>‹</button>
+					<span data-testid="dialog-token" title={tokenLabel(cells, app.token, names)}>{tokenLabel(cells, app.token, names)}</span>
+					<button aria-label="Next token" disabled={app.token === tokenCount - 1} onclick={() => app.selectToken(app.token + 1)}>›</button>
+				</div>
+			{/if}
 			{#if perHead}
 				<div class="pager">
 					<button aria-label="Previous head" disabled={head === 0} onclick={() => app.setHead(section, head - 1)}>‹</button>
@@ -135,7 +163,7 @@
 					{#each app.rowLines as line}
 						<div style:height="{lineHeight(line)}px" class:border={line.kind === 'border'}
 							class:pinned={line.kind === 'row' && line.row === app.focus}>
-							{line.kind === 'row' ? line.row : line.kind === 'gap' ? '⋯' : ''}
+							{line.kind === 'row' ? nr(line.row) : line.kind === 'gap' ? '⋯' : ''}
 						</div>
 					{/each}
 				</div>
@@ -161,6 +189,34 @@
 			</p>
 			<div class="body">
 				<Renderer {tensor} {stage} ctx={renderContext(app, true, 1, section)} />
+			</div>
+		{/if}
+		{#if folded.length}
+			<h3 class="steps-title">How it is computed</h3>
+			<p class="hint">
+				The steps this column stands for in the flow, for the rows listed there. Hover a value; click a row to pin it.
+			</p>
+			<div class="breakdown" data-testid="folded">
+				<div class="labels" aria-hidden="true">
+					{#each app.rowLines as line}
+						<div style:height="{lineHeight(line)}px" class:border={line.kind === 'border'}
+							class:pinned={line.kind === 'row' && line.row === app.focus}>
+							{line.kind === 'row' ? nr(line.row) : line.kind === 'gap' ? '⋯' : ''}
+						</div>
+					{/each}
+				</div>
+				{#each folded as sub, i (sub.id)}
+					{#if i > 0}<span class="op" aria-hidden="true">→</span>{/if}
+					{@const SubRenderer = RENDERERS[sub.kind]}
+					<div class="step" data-step={sub.id}>
+						<div class="step-head">
+							<div class="step-title">{sub.title}</div>
+							<div class="formula"><Tex tex={sub.formula} /></div>
+						</div>
+						<SubRenderer tensor={app.result.outputs[fill(sub.output, layer)]} stage={sub}
+							ctx={renderContext(app, false, BREAKDOWN_SCALE, section)} />
+					</div>
+				{/each}
 			</div>
 		{/if}
 	{/if}
@@ -202,6 +258,13 @@
 		gap: 6px;
 		align-items: center;
 		font-weight: 600;
+	}
+	.selector span {
+		max-width: 260px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-weight: 400;
 	}
 	.close {
 		border: none;

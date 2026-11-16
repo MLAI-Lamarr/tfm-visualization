@@ -1,20 +1,26 @@
 <script lang="ts">
-	// One stage of the flow: its title (click = enlarge) over its renderer's row-aligned column.
+	// One stage of the flow: its title (click = enlarge) over its renderer's row-aligned column. A
+	// cell or token stage shows every cell side by side (CellColumns) under a header per cell.
+	import { CELL_KINDS } from '#lib/renderers/cells.ts';
+	import CellColumns from '#lib/renderers/CellColumns.svelte';
 	import { RENDERERS } from '#lib/renderers/index.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { fill } from '#lib/tensor.ts';
 	import type { Section, Stage } from '#lib/types.ts';
-	import { residualInput } from '#lib/structure.ts';
+	import { residualInput, shapeKind } from '#lib/structure.ts';
 	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
+	import CellHeader from './CellHeader.svelte';
 	import { renderContext } from './context.ts';
 
 	let { app, section, stage }: { app: App; section: Section; stage: Stage } = $props();
 
-	const Renderer = $derived(RENDERERS[stage.kind]);
+	const kind = $derived(shapeKind(app.manifest!.structure, section, stage));
+	const cellular = $derived(!!app.cells && CELL_KINDS.has(kind));
+	const Renderer = $derived(cellular ? CellColumns : RENDERERS[stage.kind]);
 	const tensor = $derived(app.result!.outputs[fill(stage.output, app.layerOf(section))]);
 </script>
 
-<div class="column stage" data-col={stage.id} data-stage={stage.id}>
+<div class="column stage" class:cellular data-col={stage.id} data-stage={stage.id}>
 	<button
 		class="title"
 		aria-label="{stage.title} (click to enlarge)"
@@ -25,6 +31,7 @@
 	>
 		<span class="text">{#if residualInput(stage)}<span class="plus" aria-hidden="true">⊕</span>{/if}{stage.title}</span>
 	</button>
+	{#if cellular}<CellHeader {app} {kind} {tensor} />{/if}
 	<Renderer {tensor} {stage} ctx={renderContext(app, false, 1, section, true)} />
 </div>
 
@@ -51,6 +58,10 @@
 		line-height: 1.15;
 		color: var(--muted);
 		cursor: pointer;
+	}
+	/* a cell column's title leaves room for the header of its cells */
+	.cellular .title {
+		height: calc(var(--head-h) - 13px);
 	}
 	.text {
 		/* stage titles are short; a long word may overflow into the gap */
