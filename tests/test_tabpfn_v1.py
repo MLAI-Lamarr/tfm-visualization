@@ -13,6 +13,8 @@ from tfm_viz.exporters import tabpfn_v1
 from tfm_viz.exporters.tabpfn_v1 import (MODEL_OUTPUT_NAMES, NUM_LAYERS, OUTPUT_NAMES, SOFTMAX_TEMPERATURE,
                                          HookedTabPFN, TabPFNGraph, load_probes)
 
+import onnx_parity
+
 ATOL = 1e-4
 REFERENCE = np.load(FIXTURES_DIR / "tabpfn_v1_reference.npz")
 RUNS = list(REFERENCE["runs"])
@@ -235,14 +237,7 @@ def test_graph_accuracy_ignores_unknown_labels(graph):
 
 @pytest.fixture(scope="module")
 def onnx_session(tmp_path_factory):
-    ort = pytest.importorskip("onnxruntime")
-    spec = tabpfn_v1.build()
-    path = tmp_path_factory.mktemp("onnx") / "tabpfn_v1.onnx"
-    with torch.no_grad():
-        torch.onnx.export(spec.module, tuple(spec.sample_inputs.values()), path,
-                          input_names=spec.input_names, output_names=spec.output_names,
-                          dynamic_axes=spec.dynamic_axes, opset_version=17, dynamo=False)
-    return ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    return onnx_parity.onnx_session(tabpfn_v1.build(), tmp_path_factory.mktemp("onnx"))
 
 
 @pytest.mark.parametrize("dataset,rows,train_size,batch",
@@ -262,14 +257,5 @@ def test_onnx_matches_torch_with_missing_values(onnx_session, graph):
 
 
 def assert_onnx_matches_torch(onnx_session, graph, inputs: dict[str, torch.Tensor]) -> None:
-    with torch.no_grad():
-        expected = [t.numpy() for t in graph(*inputs.values())]
-    got = onnx_session.run(list(OUTPUT_NAMES), {k: v.numpy() for k, v in inputs.items()})
-    for name, a, b in zip(OUTPUT_NAMES, got, expected):
-        assert a.shape == b.shape, name
-        if a.dtype.kind in "bi":  # used_features, pred
-            np.testing.assert_array_equal(a, b, err_msg=name)
-            continue
-        # float32 drift grows with the tensor's scale (attn_scores reach a few hundred).
-        # NaN only where torch has NaN (missing cells in the preprocessing outputs).
-        np.testing.assert_allclose(a, b, atol=ATOL + 1e-5 * np.nanmax(np.abs(b), initial=0), rtol=0, err_msg=name)
+    # attn_scores reach a few hundred: the tolerance grows with the tensor's scale
+    onnx_parity.assert_onnx_matches_torch(onnx_session, graph, OUTPUT_NAMES, inputs, atol=ATOL, rtol=1e-5)

@@ -3,6 +3,7 @@
  * model, runs the iris preset, renders every stage, and reruns after resampling or moving the split.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { LAYOUT } from '../src/lib/layout.ts';
 
 const status = (page: Page) => page.getByTestId('status');
 
@@ -158,7 +159,7 @@ test('loads, runs and reruns on input changes', async ({ page }) => {
 	const box = (await split.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 	await page.mouse.down();
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 3 * 36, { steps: 6 });
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 3 * LAYOUT.row, { steps: 6 });
 	await page.mouse.up();
 	await expect(page.getByTestId('split')).toHaveText('52 train · 8 test');
 	await page.getByRole('button', { name: 'Run' }).click();

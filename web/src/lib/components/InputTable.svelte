@@ -16,6 +16,8 @@
 	const dataset = $derived(app.dataset!);
 	const features = $derived(app.expandedFeatures ? dataset.feature_names.map((_, c) => c) : [0]);
 	const hidden = $derived(dataset.feature_names.length - 1);
+	/** the features of the cell the flow shows (models with cells) */
+	const inCell = $derived(new Set(app.cells?.features(app.cellIndex) ?? []));
 	const columns = $derived(features.length + (hidden > 0 ? 1 : 0) + 4);
 	// Predictions only while they belong to the shown input
 	const pred = $derived(app.stale ? undefined : app.result?.outputs[app.manifest!.structure.final.pred]);
@@ -55,7 +57,15 @@
 	<thead>
 		<tr>
 			<th class="index">#</th>
-			{#each features as c}<th class="num" title={dataset.feature_names[c]}>{dataset.feature_names[c]}</th>{/each}
+			{#each features as c}
+				<th class="num" class:in-cell={inCell.has(c)} title={dataset.feature_names[c]}>
+					{#if app.cells}
+						<button class="feature" aria-label="Show the cell of {dataset.feature_names[c]}"
+							title="{dataset.feature_names[c]}: show the cell (feature group) that starts with it"
+							onclick={() => app.selectFeature(c)}>{dataset.feature_names[c]}</button>
+					{:else}{dataset.feature_names[c]}{/if}
+				</th>
+			{/each}
 			{#if hidden > 0}
 				<th class="more">
 					<button
@@ -234,5 +244,19 @@
 	}
 	.wrong {
 		color: var(--danger);
+	}
+	.feature {
+		all: unset;
+		cursor: pointer;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.feature:hover,
+	.feature:focus-visible {
+		color: var(--accent);
+	}
+	th.in-cell {
+		box-shadow: inset 0 -2px 0 var(--accent);
 	}
 </style>

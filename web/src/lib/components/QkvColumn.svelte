@@ -10,15 +10,18 @@
 	import { formatValue, robustMax } from '#lib/viz/domain.ts';
 	import RowStrips from '#lib/viz/RowStrips.svelte';
 	import type { Section } from '#lib/types.ts';
+	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
 	import { renderContext } from './context.ts';
 
 	let { app, section, column }: { app: App; section: Section; column: Extract<FlowColumn, { kind: 'qkv' }> } =
 		$props();
 
 	const stages = $derived([column.query, column.key, column.value]);
-	const ctx = $derived(renderContext(app, false));
-	// from app.head, not ctx: ctx is rebuilt on every hover, the matrices must not be
-	const views = $derived(stages.map((s) => headMatrix(app.result!.outputs[fill(s.output, app.layer)], app.head)));
+	const ctx = $derived(renderContext(app, false, 1, section));
+	// from app's head, not ctx: ctx is rebuilt on every hover, the matrices must not be
+	const views = $derived(
+		stages.map((s) => headMatrix(app.result!.outputs[fill(s.output, app.layerOf(section))], app.headOf(section)))
+	);
 	const domains = $derived(views.map((v) => robustMax(v)));
 	/** Q, K, V interleaved row by row, each scaled by its own domain (display only) */
 	const view = $derived<MatrixView>({
@@ -31,23 +34,26 @@
 		`${stages[sub].title}, head ${nr(ctx.head)}, dim ${nr(c)}: ${formatValue(views[sub].get(r, c))}`
 	];
 	const title = $derived(stages.map((s) => s.title).join(' / '));
-	const hint = $derived(
-		[...stages.map((s) => `${s.title}: ${s.formula}`), `Per row from top: ${title} (click to enlarge)`].join('\n')
-	);
+	/** the three formulas stacked, for the title's tooltip */
+	const tex = $derived(`\\begin{gathered}${stages.map((s) => s.formula).join(' \\\\ ')}\\end{gathered}`);
+	const hint = $derived([`Per row from top: ${title}`, 'click to enlarge']);
 	const label = $derived(`${title}, head ${nr(ctx.head)}: ${views[0].rows} rows × ${views[0].cols} dimensions each`);
 </script>
 
 <div class="column stage" data-col={column.id} data-stage={column.id}>
 	<button
 		class="title"
-		title={hint}
+		aria-label="{title}: per row from top (click to enlarge)"
+		onpointerenter={(e) => tooltip.show(e, hint, tex)}
+		onpointermove={(e) => tooltip.show(e, hint, tex)}
+		onpointerleave={() => tooltip.hide()}
 		onclick={() => (app.expanded = { section: section.id, stage: column.id })}
 	>
 		<span class="text">Q · K · V</span>
 	</button>
 	<RowStrips {view} kind="diverging" domain={1} width={stripWidth(view.cols, ctx)} rowSpan={3} {describe} {label}
 		{...stripProps(ctx, column.query)}
-		onpick={(row) => app.inspect(row, { kind: 'stage', section: section.id, stage: column.id, layer: app.layer })} />
+		onpick={(row) => app.inspect(row, { kind: 'stage', section: section.id, stage: column.id, layer: app.layerOf(section) })} />
 </div>
 
 <style>

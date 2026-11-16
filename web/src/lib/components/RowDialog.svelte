@@ -5,6 +5,7 @@
 	// legend below; hover a cell for its value); all columns share one height that fits the window.
 	// Clicking an input shows how it was computed in turn; ‹ / › (or ↑ / ↓) step through the rows.
 	// A decoder (logit-lens probe or the final prediction) gets ReadoutView instead.
+	import Tex from '#lib/viz/Tex.svelte';
 	import { nr } from '#lib/numbering.ts';
 	import { rowComputation, type Term } from '#lib/rowview.ts';
 	import { TRAIN_ROW_NOTE } from '#lib/renderers/props.ts';
@@ -41,7 +42,7 @@
 			rowComputation(app.inspected, {
 				structure: app.manifest!.structure,
 				outputs: app.result!.outputs,
-				head: app.head,
+				selection: app.selection(app.targetSection(app.inspected)),
 				trainSize,
 				features: app.rows,
 				featureNames: app.dataset!.feature_names
@@ -88,16 +89,21 @@
 	{@const value = term.value}
 	{#if value.kind === 'vector'}
 		{@const view = column(value.view)}
+		{@const colors = value.colors ? column(value.colors) : view}
 		<div class="cells" style:height="{height}px">
-			<Heatmap {view} kind={value.scale} domain={value.domain} width={COLUMN_W}
+			<Heatmap view={colors} kind={value.scale} domain={value.domain} width={COLUMN_W}
 				height={view.rows === 1 ? COLUMN_W : height} separateRows={view.rows > 1 && view.rows <= 64}
-				describe={(d, _c, v) => [`${term.title}, ${value.colName(d)}`, formatValue(v)]}
+				describe={(d) => [`${term.title}, ${value.colName(d)}`, formatValue(view.get(d, 0))]}
 				onpick={term.source ? () => upstream(term) : undefined}
 				label="{term.title} of {rowLabel}: {view.rows} values" />
 		</div>
 		<div class="foot">
 			<span class="count">{view.rows === 1 ? 'one value' : `${view.rows} values`}</span>
-			<SpectrumLegend kind={value.scale} domain={value.domain} width={112} />
+			{#if value.colors}
+				<span class="count">colors: this row's lowest → highest</span>
+			{:else}
+				<SpectrumLegend kind={value.scale} domain={value.domain} width={112} />
+			{/if}
 		</div>
 	{:else if value.kind === 'classes'}
 		<div class="cells" style:height="{height}px">
@@ -118,6 +124,9 @@
 			{#if train}<span class="count">{TRAIN_ROW_NOTE}</span>{/if}
 			<ClassLegend names={classNames} />
 		</div>
+	{:else if value.kind === 'none'}
+		<div class="cells none" style:height="{height}px" style:width="{COLUMN_W}px">{value.note}</div>
+		<div class="foot"></div>
 	{:else if value.kind === 'mask'}
 		<div class="cells" style:height="{height}px">
 			<div class="mask" style:width="{COLUMN_W}px" style:height="{Math.min(height, value.view.cols * COLUMN_W)}px">
@@ -160,7 +169,7 @@
 		{:else}
 			<div class="name">
 				<span class="title">{term.title}</span>
-				{#if term.formula}<span class="formula">{term.formula}</span>{/if}
+				{#if term.formula}<span class="formula"><Tex tex={term.formula} /></span>{/if}
 				<span class="origin">{term.origin}</span>
 			</div>
 		{/if}
@@ -174,7 +183,7 @@
 		<header>
 			<div>
 				<h2 id="row-dialog-title">{computation.title}</h2>
-				<div class="sub">{train ? 'Train' : 'Test'} row {nr(row)}{perHead ? ` · head ${nr(app.head)}` : ''}</div>
+				<div class="sub">{train ? 'Train' : 'Test'} row {nr(row)}{perHead ? ` · head ${nr(app.headOf(app.targetSection(app.inspected!)))}` : ''}</div>
 			</div>
 			<div class="pager">
 				<button aria-label="Previous row" disabled={row === 0} onclick={() => app.step(-1)}>‹</button>
@@ -222,7 +231,7 @@
 		background: var(--surface-raised);
 		color: var(--text);
 		padding: 16px 20px 20px;
-		max-width: min(1240px, calc(100vw - 32px));
+		max-width: calc(100vw - 32px);
 		max-height: calc(100vh - 32px);
 	}
 	dialog::backdrop {
@@ -292,7 +301,9 @@
 		gap: 10px;
 	}
 	.term {
-		width: 112px;
+		/* at least the value column; wider when a formula (on one line) needs it, the other text wraps */
+		width: min-content;
+		min-width: 112px;
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
@@ -333,6 +344,7 @@
 	.formula {
 		font: 11px var(--mono);
 		color: var(--text);
+		white-space: nowrap;
 	}
 	.origin {
 		font-size: 11px;

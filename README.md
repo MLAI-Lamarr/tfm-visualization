@@ -7,4 +7,6 @@
 4. Add a dataset generator with a formular
 5. Add kumo as new dataset
 
-FUTURE: Create Visualization Syntax for the TFM-Visualizer, so that users can create their own visualizations without having to write code.
+Add Regression (first select regression, then dropdown menu of all regression models then datasets)
+better visualization of encoding/compression for kumo -> squares -> also display cls (4 vectors)
+full taxonomie like hendrik

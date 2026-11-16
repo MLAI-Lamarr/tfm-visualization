@@ -1,90 +1,111 @@
 ---
 name: add-model
-description: Add a new tabular foundation model (e.g. TabPFN v2, TabICL) to tfm-visualization end to end - trimmed model package, full ONNX graph with structure spec, parity tests, publishing to the web app. Use when the user asks to add, port or support another model.
+description: Add a new tabular foundation model (e.g. TabPFN v2, TabICL, Kumo Tabular medium) to tfm-visualization end to end - decisions to settle with the user, scaffold, trimmed model package, upstream parity fixture, full ONNX graph with structure spec, frontend renderers only where a new kind needs one, paper check, docs. Use when the user asks to add, port or support another model.
 ---
 
 # Add a model
 
-Goal: the new model shows up in the web app with **no or almost no frontend code**. Everything model-specific lives on the Python side: the manifest's structure spec says what the graph computes (sections with a role, stages with the `kind` of their output); `web/` decides how each kind and role is shown. TabPFN v1 is the worked example for every step - read its files before writing the new ones:
+Goal: the new model shows up in the web app with **little or no frontend code**. Everything model-specific lives on the Python side: the ONNX graph exports every number the page shows, and the manifest's structure spec says what the graph computes (sections with a role, stages with the `kind` of their output, the dataflow between them). `web/` decides how each kind and role is shown.
 
-| Step | TabPFN v1 example |
-|---|---|
-| trimmed model | `models/tabpfn_v1/` |
-| exporter + structure spec | `tfm_viz/exporters/tabpfn_v1.py` |
-| reference fixture | `scripts/make_reference.py` |
-| tests | `tests/test_tabpfn_v1.py`, `tests/test_structure.py` |
+Two worked examples; read the one closer to the new model before writing anything:
 
-Below, `<name>` is the model key (e.g. `tabpfn_v2`), the package is `tfm_<name>`.
+| | TabPFN v1 | Kumo Tabular (small) |
+|---|---|---|
+| shape | post-norm row transformer | cell Fourier embedding → encoder (column attention via 128 inducing points, row attention over [4 readout tokens, cells]) → pre-norm ICL transformer |
+| package | `models/tabpfn_v1/` | `models/kumo_tabular/` (`layers.py` generic blocks, `model.py`) |
+| exporter | `tfm_viz/exporters/tabpfn_v1.py` (hand-written output lists) | `tfm_viz/exporters/kumo_tabular.py` (`HOOKS` table: name, hook point, axes, layout) |
+| reference | `scripts/make_reference.py` (paper repo by path) | `scripts/make_reference_kumo_tabular.py` (upstream pinned in the `reference` group) |
+| tests | `tests/test_tabpfn_v1.py` | `tests/test_kumo_tabular.py` (incl. `test_claim_*` for the paper) |
+| probes | trained per layer (`logit_lens.source = "trained"`) | none: the model's own head per layer (`"final_head"`) |
+| paper check | — | `docs/kumo_tabular_paper_check.md` |
 
 ## Ground rules
 
-- **No computation in `web/`.** Preprocessing, post-processing (temperature, class slicing, softmax), probe decoding, predictions and accuracy are all ONNX outputs. If the page needs a number, add it as a graph output.
-- **Trimmed copy, not a dependency.** Keep only the branches the released checkpoint uses; module and parameter names match upstream so `load_state_dict(strict=True)` works. Every file starts with a "Modified from ..." header; the package carries the upstream `LICENSE` and a `NOTICE` listing the changes.
-- **Parity first.** Nothing is done until the trimmed model matches the upstream code within 1e-4 and ONNX matches torch.
-- Ask the user before each major step when they asked for step-by-step work, and whenever a decision is theirs (see "Stop and ask").
+- **No computation in `web/`.** Preprocessing, post-processing (temperature, class slicing, softmax), probe decoding, predictions, accuracy, even which features a cell groups: graph outputs. Display-only exceptions: color domains (`viz/domain.ts`).
+- **Trimmed copy, not a dependency.** Only the branches the released checkpoint uses; module and parameter names match upstream so `load_state_dict(strict=True)` works; non-architecture keys go through an explicit `IGNORED_KEYS`. Every file starts with a "Modified from ..." header; the package carries the upstream `LICENSE` and a `NOTICE` (copyright, source commit, changes, third-party notices the ported files carry, where the weights come from and their license).
+- **Parity first.** Nothing is done until the trimmed model matches the upstream code (1e-4) and ONNX matches torch.
+- **Work in steps, ask between them.** The user wants approval before each step and a commit after it: one title line, Conventional Commits (`feat(<model>): …`), no body, no Claude trailer; on a feature branch.
 
-## Stop and ask
+## 0. Settle the decisions with the user first
 
-Ask the user (don't guess) when:
-- the checkpoint source or version is unclear;
-- the model has **no per-layer probes** (only TabPFN v1 has them, from `../is_one_layer_enough`): the logit lens (the logit lens column of the `prediction` section and the summary box below the flow) needs them, and training probes is a separate project. Options: export without probes (both then need a variant), or train them first;
-- the task is not classification (regression): `tfm_viz/exporters/readout.py` and the `ClassProbs` renderer cover classification only;
-- the architecture needs a visual concept none of the renderers covers (see step 5).
+Explore the upstream code (clone it into the scratchpad), then ask one question at a time (the grill-me way); each answer changes the work:
 
-## 1. Trimmed model package
+1. **Checkpoint**: which size / variant (the browser downloads the whole ONNX file: ~100 MB works, ~250 MB is heavy, ~850 MB is out); classifier only (the app is classification only).
+2. **Upstream reference**: a pinned commit or release in the `reference` dependency group of the root `pyproject.toml`. Check that a PyPI release really contains the code you read (`diff` the wheel against the repo): Kumo's 0.2.1 had an older recipe, so it is pinned to a git commit.
+3. **Depth per block**: what each block's tensors look like (per row? per cell / feature group? per token of a row? learned points?). Show everything, outputs only, or a black box. Kumo: everything, built as generic kinds for later models.
+4. **Navigation**: one layer pager per per-layer section (`layers.count`); which selections the new axes need (cell pager, token pager, head pager) and whether a table click selects them.
+5. **Norm placement**: post-norm → `add_norm` (+ `add_norm_breakdown()`, needs mean/std/normalized outputs); pre-norm → `residual_add`, the pre-norms are breakdown steps.
+6. **Q/K shown**: the projection or what enters q·kᵀ (after RoPE, QK-norm, temperature, gate)? Kumo: the final q̃/k̃, every step a breakdown output.
+7. **Probes / logit lens**: trained probes (only v1 has them), the model's own head applied per layer (`final_head`, label it honestly and note a TODO), or none (the frontend hides the lens without `logit_lens`).
+8. **Preprocessing in the graph**: which ensemble member, which random augmentations are left out; float32 in the graph (check the drift against upstream's float64).
+9. **Output budget**: per-run outputs live in the browser (v1 ~20 MB, Kumo 48–131 MB). Measure (`scripts/output_size.py`) and agree on the cap (`limits.max_features`) and which intermediates to drop.
+10. **Model picker**: already there (`?model=`); the registry order decides the default.
+11. **Paper check**: what the reference is (a paper, or a blog post + figure) and the deliverable (`docs/<model>_paper_check.md`).
 
-1. `models/<name>/tfm_<name>/`: `model.py`, `loader.py`, `preprocessing.py`, `__init__.py`; plus `pyproject.toml` (copy v1's, adjust name/description/license), `LICENSE`, `NOTICE`.
-2. Hook points: a named `nn.Identity()` for every intermediate worth showing, applied inline (`x = self.attn_q(x)`). Document each one's shape in a comment.
-3. Attention computed manually from the original weights so per-head Q/K/V/scores/probs/context are visible. Data-dependent sizes (train/test split) are tensors applied as masks, never Python ints or slicing.
-4. Preprocessing: keep a step-by-step reference function **and** a mask-based `nn.Module` for the graph (like `preprocess()` / `Preprocessor`), with hook points on its intermediates. No data-dependent slicing: selection becomes mask + gather.
-5. `loader.py`: download + `torch.load(weights_only=True, map_location="cpu")` + `strict=True`, dropping non-architecture keys through an explicit `IGNORED_KEYS` set.
-6. Wire up: add `tfm_<name>` to the root `pyproject.toml` `dependencies` and `[tool.uv.sources]` (`{ workspace = true }`), run `uv sync`; add the checkpoint to `CHECKPOINTS` in `scripts/download_weights.py`.
+Record the decisions in the project memory (a `<model>-plan` file) before starting.
 
-## 2. Exporter: the full graph
-
-`tfm_viz/exporters/<name>.py`, registered with one line in `tfm_viz/exporters/__init__.py` `REGISTRY`.
-
-- A hooked module (model + probes → hooks + logits) using `HookCapture` from `tfm_viz/exporters/base.py`, and a graph module that runs **raw input → preprocessor → hooked model → `readout()`** for the final decoder and every probe.
-- Inputs follow the classifier convention so the frontend's bindings work unchanged: `x` (rows, batch, features) raw, `y` (rows, batch), `train_size` and `num_classes` (int64 scalars), plus model-specific inputs only if a binding exists for them (`INPUT_BINDINGS` in `tfm_viz/structure.py`).
-- Output names: `preprocess_<hook>`, `embedding`, `layer_{l}_<hook>`, `layer_{l}_probe_{logits,probs,pred,accuracy}`, `final_{logits,probs,pred,accuracy}`. Every per-row output covers all rows.
-- `dynamic_axes` for rows, batch, features (and anything else data-dependent). `build()` returns an `ExportSpec` whose `metadata` includes `default_layer_weights` if the model has such an input, `notes` per output, and `"structure": structure(...)`.
-
-## 3. Structure spec (what the frontend needs to know about the model)
-
-Write `structure()` in the exporter with `stage()` from `tfm_viz/structure.py`. Schema, kinds and roles: the docstring of `tfm_viz/structure.py`. Describe the graph, not the page: no renderer names, no layout flags.
-
-- `sections` are the forward pass's blocks, in order (Preprocessing → Embedding → Layer → Prediction for v1), each with a `role` from `SECTION_ROLES`. A section with `per_layer: True` uses `{layer}` in its output names and is shown for the layer picked in the pager. The role drives the presentation in `web/src/lib/view.ts` (`SECTION_VIEW`: preprocessing starts collapsed, prediction gets the logit lens).
-- `part` on a stage names its sub-block (v1: "Attention", "MLP"); the flow shows it as a sub-heading, and a part with per-head stages gets the head pager.
-- `inputs` names what each stage is computed from (`{slot: earlier stage id or SECTION_INPUT}`); the frontend derives its views from this dataflow (e.g. the residual arc from an `add_norm` stage's `x`). `breakdown` lists sub-steps shown when the stage is opened (leaves: no inputs). For post-norm add & norm use `add_norm_breakdown()` (needs `<prefix>_{residual, norm_mean, norm_std, normalized}` outputs and a layer `input` hook; keep the original norm op as the forward path - a hand-written LayerNorm drifted past 1e-4 for v1). A pre-norm model needs its own breakdown, built the same way.
-- Pick each stage's `kind`: an operation kind when one fits (`query` / `key` / `value`, `attention_scores` {query, key}, `attention_probs` {scores}, `attention_context` {probs, value}, `add_norm` {x, sublayer}; every slot filled), else a shape kind by what the output looks like, with an optional `from`: `row_vectors` (rows, batch, dim), `feature_mask` (batch, features) bool, `head_vectors` (batch, heads, rows, dim), `class_probs` (rows, batch, classes).
-- `formula`: a short operation, e.g. `Q = x · W_Q`. **Never show weight values or `layer_weights` controls** - only how things are multiplied.
-- `layers.count` / `layers.heads`, the probe outputs for the logit lens, `final` outputs, `limits` (max features, max classes).
-
-## 4. Reference fixture and tests
-
-1. `scripts/make_reference_<name>.py` (or extend `make_reference.py` if it stays readable): run the **upstream** code (runtime patches only, documented in the docstring), write `tests/fixtures/<name>_reference.npz` with raw inputs, preprocessed inputs, embedding, per-layer outputs, per-head attention, probe logits, final logits.
-2. `tests/test_<name>.py`, mirroring `tests/test_tabpfn_v1.py`: strict checkpoint load; preprocessing (function and module) vs fixture; layer outputs, per-head attention and probe logits vs fixture (1e-4); hook-chain consistency; the graph from raw features incl. readout; ONNX vs torch on several datasets/row counts/batch sizes (tolerance `1e-4 + 1e-5·max|tensor|`, exact for bool/int).
-3. `tests/test_structure.py` picks up the new model from `REGISTRY` automatically.
+## 1. Scaffold
 
 ```bash
-uv run pytest
-uv run python scripts/export_onnx.py --model <name> --check   # also validates the structure spec
+uv run python scripts/new_model.py <name> --title "<Title>" --upstream <repo URL>
 ```
 
-## 5. Frontend
+Writes `models/<name>/` (pyproject, NOTICE / LICENSE placeholders, `tfm_<name>/{__init__,model,loader,preprocessing}.py`), `tfm_viz/exporters/<name>.py` (HOOKS table, Graph, structure stub, build), `scripts/make_reference_<name>.py`, `tests/test_<name>.py` (skipped until written). It never overwrites and prints the wiring left: root `pyproject.toml` dependency + `[tool.uv.sources]` workspace entry, the `reference` group pin, `scripts/download_weights.py`, `REGISTRY` (only once the exporter builds), then `uv sync`.
+
+## 2. Trimmed model, reference fixture, parity (one step)
+
+- **Model**: hook points are named `nn.Identity()` applied inline, shape in a comment, **always with the batch dims** (a per-head scale of shape (H, 1, 1) broke the exporter's indexing). Attention by hand from the original weights. Data-dependent sizes as tensors / masks (`train_size`; Kumo's `num_columns` after dropped columns, mirroring upstream's own `forward_train`). Run every row as a query in every layer, even where upstream computes only test rows.
+- **ONNX-safe from the start** (legacy TorchScript exporter, opset 17): `.expand(...)`, `torch.zeros_like(t)` and `torch.arange(t.shape[i])` of intermediate tensors get folded into the **sample's sizes**; the graph then fails for other feature counts. Broadcast with data-derived zeros (`zeros_shaped(t) = t.isnan() * 0` in the scaffold / `tfm_kumo_tabular.layers`), count positions with a cumsum. Write LayerNorm / RMSNorm by hand if opset 17 lacks them, but keep the original op on the forward path when a hand-written one drifts (v1's LayerNorm did; Kumo's RMSNorm didn't).
+- **Preprocessing**: a step-by-step reference function and a mask-based `Preprocessor`; selection = mask + gather (Kumo: `kept_index()` moves kept columns to the front). If dropping columns changes something structural (Kumo's circular feature groups), it can't be a mask in place.
+- **Loader**: download + sha256 (keep only matching downloads) + `weights_only=True, map_location="cpu"` + strict.
+- **Reference script**: upstream through its public API, recipe without random augmentations, one member; wrap the attention kernel to record q / k / v / per-head probs (assert it ran once per call: chunking would split it); **forward hooks must clone** (inference paths write in place). Store per-head tensors only for layer 0 and the residual stream for every layer: Kumo's first fixture was 115 MB, the kept one 19 MB.
+- **Tests** (mirror `tests/test_kumo_tabular.py`): sha256 + download rejects a wrong file; strict load; preprocessing (reference 1e-6, module ~1e-5); every hooked stage vs the fixture; hook chain identities (residual = input + out, q = q_norm · scale · gate, …); the graph from raw features incl. readout; claims of the paper (`test_claim_*`). Tolerances: 1e-4 for logits / probabilities / attention maps; a growing pre-norm residual stream needs `1e-4 + 1e-5·max|t|`.
+
+## 3. Exporter, structure spec (one step)
+
+- **Outputs as a table** (`HOOKS`: `Hook(name, module path, axes, permute, reshape)` from `tfm_viz/exporters/base.py`), so names, layouts (rows first for per-row tensors, `(batch, heads, rows, dim)` per head) and `dynamic_axes_from(axes, DYNAMIC)` come from one place. Output names: `preprocess_*`, `embedding_*`, `<stack>_{e}_*` for extra layer stacks (Kumo: `encoder_{e}_*`), `layer_{l}_*`, `layer_{l}_probe_{logits,probs,pred,accuracy}`, `final_*`. Readouts: `readouts(outputs, [*probes, "final"], …)` with upstream's temperature.
+- **Measure, then curate**: `uv run python scripts/output_size.py --model <name> --rows 100 --features <cap>`. Drop MLP hidden layers, sides of the computation that aren't rows, duplicated tensors; keep what a flow column, dialog or breakdown names. Exporting every Kumo hook was 385 MB per run.
+- **Structure spec** (schema: `tfm_viz/structure.py` docstring): sections in forward-pass order with `role`; per-layer sections carry `layers: {count, heads}`; token sections `tokens: {readout}`; `logit_lens: {section, source, probs, accuracy}`; `cells: {section, features, count}` for models with one token per feature group. Use `attention_stages(prefix, q=…, k=…, breakdowns=…)` for an attention over rows, `add_norm_breakdown()` for post-norm, `residual_add` for pre-norm. Pick the kind by what the tensor *is*:
+  - per row: `row_vectors` (rows, batch, dim), `class_probs`, `feature_mask` (batch, features);
+  - per head: `query` / `key` / `value`, `attention_scores` {query, key}, `attention_probs` {scores}, `attention_context` {probs, value}, `head_vectors`, `head_scalars` (batch, heads);
+  - cells / tokens / learned points: `cell_vectors`, `cell_head_vectors`, `token_vectors`, `token_head_vectors`, `token_attention`, `point_vectors`, `point_head_vectors`, `point_row_attention`, `row_point_attention`, `induced_attention` (rows × rows rollout through the points, an operation kind {to_points, from_points});
+  - residuals: `add_norm` {x, sublayer} (post-norm), `residual_add` {x, sublayer} (pre-norm, the shape of x).
+  Formulas are LaTeX (KaTeX, inline, no `$`; words in `\text{}`; Python raw strings), short operations like `r"\tilde{Q} = \operatorname{RMSNorm}(x W_Q) \cdot a_h \log n"`, never weight values; `web/src/lib/formulas.test.ts` typesets every published formula after `publish_web.py`.
+- **Check**: `uv run python scripts/export_onnx.py --model <name> --check` (validates the structure); ONNX-vs-torch tests (`tests/onnx_parity.py`) at **row, feature and batch counts other than the sample's**, with dropped columns and NaNs. Kumo needed `3e-4 + 3e-5·max|t|` (per-head RMSNorm rescales drift in late keys) and probabilities within 1e-4; measure before loosening, and say why in the test.
+
+## 4. Frontend (one or two steps)
 
 ```bash
 uv run python scripts/publish_web.py
-cd web && npm run check && npm run test:e2e
+cd web && npm run check && npm run test:unit && npm run test:e2e
 ```
 
-Usually nothing else: the flow is derived from the structure (`web/src/lib/flow.ts`). With the operation kinds filled in, an attention gets the Q · K · V column (the query and key of `attention_scores`, the value of the matching `attention_context`), the scores and attention matrices with key arrows, and a dialog with context and attention output; `add_norm` stages get the residual arc from `x`. A model whose attention differs (e.g. attention over features instead of rows) needs its own kinds. Only if an output is a new kind of tensor:
-- add the kind (with its axes and input slots) to `KINDS` in `tfm_viz/structure.py` and to `Kind` (and new slots to `Slot`) in `web/src/lib/types.ts` (`tests/test_structure.py` checks they match), then map it in `web/src/lib/renderers/index.ts` (and `PER_HEAD` if it has a heads axis) - to an existing renderer if one fits, else a **generic** renderer named for the shape it draws, not the model (e.g. `FeatureAttention` for (batch, heads, features, features)), in `web/src/lib/renderers/<Name>.svelte` using the `viz/` primitives. It needs both modes (`ctx.large`): a row-aligned flow column built on `RowStrips` / `lib/layout.ts` lines (if it is not per row, span all rows instead, like `FeatureMask`: one stripe per feature), and the enlarged dialog;
-- a new section role needs a `SECTION_ROLES` / `SectionRole` entry and its `SECTION_VIEW` presentation;
-- a per-model Svelte layout is the last resort - discuss with the user first.
+What works without frontend code: the model picker, one pager per per-layer section, the head / cell / token pagers (from the kinds in a part), residual arcs (any stage with an `x` input), the Q·K·V column, scores and attention matrices with arrows and ribbons, breakdown tables, the row dialog, the logit lens (wording by `source`), feature / class limits.
 
-The app currently loads the first model in `index.json`; if a second model makes a model picker necessary, raise it with the user.
+Only for a **new kind** (a tensor no renderer can show):
+1. Add it to `KINDS` in `tfm_viz/structure.py` and to `Kind` in `web/src/lib/types.ts` (`tests/test_structure.py` compares them; no `;` or apostrophes in the comments of that union, its regex stops there).
+2. Teach `web/src/lib/renderers/views.ts` its rows × values for the selection (`rowView`), and the kind sets (`PER_HEAD`, `PER_CELL`, `PER_TOKEN`, `ROW_ATTENTION`); then renderers, breakdown math and row dialog read it for free.
+3. Map it in `renderers/index.ts` to an existing renderer if one fits (`RowMatrix` / `HeadMatrix` show any `rowView`; `RowAttention` any attention whose rows are table rows), else a **generic** renderer named for the shape (both modes: row-aligned flow column via `RowStrips`, enlarged dialog via `Heatmap`). Renderers derive their selection as primitives (`$derived(ctx.cell)`) so a hover doesn't redraw heatmaps.
+4. A new section role needs `SECTION_ROLES` / `SectionRole` and a `SECTION_VIEW` entry; a per-model layout is the last resort, discuss it first.
+
+Look at the result in the browser (a throwaway Playwright spec that screenshots `?model=<name>` into the scratchpad), then write the e2e tests: `tests/models.e2e.ts` (switching, pagers), `tests/encoder.e2e.ts` (cell / token selection, dialogs) are the patterns.
+
+## 5. Paper check
+
+`docs/<model>_paper_check.md`: every architecture claim of the paper (or blog + figure) → where the app shows it → status (shown / checked by `test_claim_…` / differs / not shown, with the reason) → what was fixed while checking → TODOs. Measure claims on the exported graph where possible (label embedding only on context rows, temperature ∝ log n, which tokens skip a block, …). Kumo's check found a display problem (scores with large per-row offsets saturating the shared color scale → per-row colors) and a blog-vs-code difference (missing values are imputed).
 
 ## 6. Docs
 
-Add a "<Model> specifics" section to `CLAUDE.md` (config, checkpoint quirks, hook points, probe mapping, export inputs/outputs) like the TabPFN v1 one, and extend the NOTICE's list of changes.
+A "<Model> specifics" section in `CLAUDE.md` (config, checkpoint and its quirks, upstream pin, preprocessing member, hook points / output names, probes or lens, tolerances, output size and cap, TODOs), commands, layout entries for new files; the NOTICE's list of changes. Update this skill with whatever the next model taught.
+
+## Gotchas collected so far
+
+- The traced graph silently specializes to the sample: test ONNX with other feature counts (see step 2).
+- Upstream inference paths write in place: clone in forward hooks.
+- A PyPI release can lag the repository: diff before pinning.
+- Exporting every hook point can be hundreds of MB per run: measure first.
+- Per-row tensors need batch dims on every hook, including scalars per head.
+- Upstream may compute only the test rows in the last layer: run all rows and compare the test rows.
+- Breakdowns can mix kinds (per-row and per-head steps): `BreakdownMath` reads each through `rowValues`.
+- A stage with both a breakdown and an attention view: the stage dialog shows the attention first.
+- Switching models: drop results / errors of runs from the previous model and overlapping loads in the worker (`App.selectModel`, `engine/worker.ts`).

@@ -1,25 +1,29 @@
 """Download a model's base checkpoint into weights/<model>/.
 
     uv run python scripts/download_weights.py tabpfn_v1
+    uv run python scripts/download_weights.py kumo_tabular
 """
 import argparse
 
-from tfm_tabpfn_v1.loader import CHECKPOINT_URL as TABPFN_V1_URL
-from tfm_tabpfn_v1.loader import download_checkpoint
+from tfm_kumo_tabular import loader as kumo_loader
+from tfm_tabpfn_v1 import loader as tabpfn_v1_loader
 
-from tfm_viz.exporters import tabpfn_v1
+from tfm_viz.exporters import kumo_tabular, tabpfn_v1
 
-# model -> (url, local path)
+# model -> (download function, url, local path, sha256)
 CHECKPOINTS = {
-    "tabpfn_v1": (TABPFN_V1_URL, tabpfn_v1.CHECKPOINT),
+    "tabpfn_v1": (tabpfn_v1_loader.download_checkpoint, tabpfn_v1_loader.CHECKPOINT_URL, tabpfn_v1.CHECKPOINT,
+                  tabpfn_v1_loader.CHECKPOINT_SHA256),
+    "kumo_tabular": (kumo_loader.download_checkpoint, kumo_loader.checkpoint_url("small"), kumo_tabular.CHECKPOINT,
+                     kumo_loader.CHECKPOINTS["small"][1]),
 }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("model", choices=sorted(CHECKPOINTS))
-    url, path = CHECKPOINTS[parser.parse_args().model]
-    print(download_checkpoint(path, url))
+    download, url, path, sha256 = CHECKPOINTS[parser.parse_args().model]
+    print(download(path, url, sha256))
 
 
 if __name__ == "__main__":

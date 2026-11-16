@@ -5,8 +5,13 @@ import AttentionMatrix from './AttentionMatrix.svelte';
 import ClassProbs from './ClassProbs.svelte';
 import FeatureMask from './FeatureMask.svelte';
 import HeadMatrix from './HeadMatrix.svelte';
+import HeadScalars from './HeadScalars.svelte';
+import InducedMatrix from './InducedMatrix.svelte';
+import PointMatrix from './PointMatrix.svelte';
 import type { RendererProps } from './props.ts';
+import RowAttention from './RowAttention.svelte';
 import RowMatrix from './RowMatrix.svelte';
+import TokenAttention from './TokenAttention.svelte';
 
 export const RENDERERS: Record<Kind, Component<RendererProps>> = {
 	row_vectors: RowMatrix,
@@ -19,16 +24,19 @@ export const RENDERERS: Record<Kind, Component<RendererProps>> = {
 	attention_scores: AttentionMatrix,
 	attention_probs: AttentionMatrix,
 	attention_context: HeadMatrix,
-	add_norm: RowMatrix
+	add_norm: RowMatrix,
+	residual_add: RowMatrix, // drawn like its x: row, cell or token vectors (ctx.kindOf)
+	head_scalars: HeadScalars,
+	cell_vectors: RowMatrix,
+	cell_head_vectors: HeadMatrix,
+	token_vectors: RowMatrix,
+	token_head_vectors: HeadMatrix,
+	token_attention: TokenAttention, // flow: the pinned row's token matrix; enlarged: RowAttention
+	point_vectors: PointMatrix,
+	point_head_vectors: PointMatrix,
+	point_row_attention: RowAttention,
+	row_point_attention: RowAttention,
+	induced_attention: InducedMatrix
 };
 
-/** Kinds with a heads axis, shown one head at a time; consecutive stages of these kinds share the head pager. */
-export const PER_HEAD = new Set<Kind>([
-	'head_vectors',
-	'query',
-	'key',
-	'value',
-	'attention_scores',
-	'attention_probs',
-	'attention_context'
-]);
+export { PER_CELL, PER_HEAD, PER_TOKEN, rowValues, rowView } from './views.ts';

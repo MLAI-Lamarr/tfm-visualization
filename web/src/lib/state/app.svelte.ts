@@ -1,6 +1,6 @@
 /**
- * App state: the input (a dataset preset's pre-drawn sample and the train/test split), the
- * model session and the latest outputs. Input mutators bump `version`; in live mode a change
+ * App state: the model (one of index.json's, ?model= in the URL), the input (a dataset preset's
+ * pre-drawn sample and the train/test split), the model session and the latest outputs. Input mutators bump `version`; in live mode a change
  * reruns the model after a short debounce. Datasets kept in this browser (imported CSV files and
  * datasets made with the formula creator) live in IndexedDB (#lib/datasets/store.ts) and are
  * listed after the published ones.
@@ -20,7 +20,9 @@ import { Engine } from '#lib/engine/engine.ts';
 import { buildFeeds } from '#lib/feeds.ts';
 import type { RowTarget } from '#lib/rowview.ts';
 import { clampTrainSize, minTrainSize } from '#lib/split.ts';
-import type { Dataset, DatasetEntry, Manifest, Stage, Tensors } from '#lib/types.ts';
+import type { Selection } from '#lib/renderers/views.ts';
+import { cells, logitLens, type Cells } from '#lib/structure.ts';
+import type { Dataset, DatasetEntry, Manifest, ModelEntry, Section, Stage, Tensors } from '#lib/types.ts';
 import { SECTION_VIEW } from '#lib/view.ts';
 
 const DEBOUNCE_MS = 300;
@@ -59,8 +61,12 @@ const storedDataset = (record: StoredDataset): Dataset =>
 		? importedDataset(record.id, record.spec, record.text)
 		: createdDataset(record.id, record.spec);
 
+/** The URL parameter naming the model */
+const MODEL_PARAM = 'model';
+
 export class App {
 	manifest = $state.raw<Manifest | null>(null);
+	models = $state.raw<ModelEntry[]>([]);
 	dataset = $state.raw<Dataset | null>(null);
 	datasets = $state.raw<DatasetEntry[]>([]);
 	/** the import dialog; null = closed */
@@ -85,8 +91,14 @@ export class App {
 	resultVersion = $state(-1);
 
 	// What the flow view shows
-	layer = $state(0);
-	head = $state(0);
+	/** the layer shown per per-layer section, by section id (0 if unset) */
+	layers = $state<Record<string, number>>({});
+	/** the head shown per section with per-head stages, by section id (0 if unset) */
+	heads = $state<Record<string, number>>({});
+	/** the cell (feature group) cell kinds show, for models with cells */
+	cell = $state(0);
+	/** the readout token token kinds show, or null: the selected cell's token */
+	readout = $state<number | null>(null);
 	/** the row under the pointer, anywhere in the flow */
 	hover = $state<number | null>(null);
 	/** the row clicked last; null = the first test row */
@@ -102,6 +114,8 @@ export class App {
 
 	private engine: Engine | null = null;
 	private timer: ReturnType<typeof setTimeout> | undefined;
+	/** bumped by every model switch, so a slower earlier one can tell it was overtaken */
+	private modelRequest = 0;
 
 	get stale() {
 		return this.resultVersion !== this.version;
@@ -151,11 +165,78 @@ export class App {
 		this.pinnedFrom = from;
 	}
 
+	layerOf(section: Section | string): number {
+		return this.layers[typeof section === 'string' ? section : section.id] ?? 0;
+	}
+
+	setLayer(section: Section | string, layer: number) {
+		this.layers[typeof section === 'string' ? section : section.id] = layer;
+	}
+
+	headOf(section: Section | string | undefined): number {
+		return section === undefined ? 0 : (this.heads[typeof section === 'string' ? section : section.id] ?? 0);
+	}
+
+	setHead(section: Section | string, head: number) {
+		this.heads[typeof section === 'string' ? section : section.id] = head;
+	}
+
+	/** The latest run's cells (feature groups), for models with cells */
+	get cells(): Cells | null {
+		return this.manifest && this.result ? cells(this.manifest.structure, this.result.outputs) : null;
+	}
+
+	/** The selected cell, within the latest run's cells */
+	get cellIndex(): number {
+		const count = this.cells?.count ?? 1;
+		return Math.min(this.cell, Math.max(count - 1, 0));
+	}
+
+	/** The selected token of token kinds: a readout token, else the selected cell's */
+	get token(): number {
+		return this.readout ?? (this.cells?.readout ?? 0) + this.cellIndex;
+	}
+
+	/** What a section's renderers show: its head, the cell and the token */
+	selection(section: Section | string | undefined): Selection {
+		return { head: this.headOf(section), cell: this.cellIndex, token: this.token };
+	}
+
+	/** Show a cell (and its token) */
+	selectCell(cell: number) {
+		this.cell = cell;
+		this.readout = null;
+	}
+
+	/** Show a token: readout tokens first, then the cells' */
+	selectToken(token: number) {
+		const readout = this.cells?.readout ?? 0;
+		if (token < readout) this.readout = token;
+		else this.selectCell(token - readout);
+	}
+
+	/** Show the cell whose group starts with feature `feature` (a click on a column of the input table);
+	 * a dropped feature starts no cell */
+	selectFeature(feature: number) {
+		const cells = this.cells;
+		if (!cells) return;
+		for (let c = 0; c < cells.count; c++) {
+			if (cells.features(c)[0] === feature) return this.selectCell(c);
+		}
+	}
+
+	/** The section a row target's layer belongs to (a probe's: the logit lens section) */
+	targetSection(target: RowTarget): string | undefined {
+		if (target.kind === 'stage') return target.section;
+		return this.manifest ? logitLens(this.manifest.structure)?.section.id : undefined;
+	}
+
 	/** Pin a row (no toggle) and show how `target` computed it in the row dialog */
 	inspect(row: number, target: RowTarget) {
 		this.pinned = row;
 		this.pinnedFrom = null;
-		if (target.layer !== null) this.layer = target.layer;
+		const section = this.targetSection(target);
+		if (target.layer !== null && section) this.setLayer(section, target.layer);
 		this.inspected = target;
 	}
 
@@ -190,20 +271,61 @@ export class App {
 	async init() {
 		try {
 			const index = await loadIndex();
-			const [manifest, dataset] = await Promise.all([loadManifest(index.models[0]), loadDataset(index.datasets[0].name)]);
-			this.manifest = manifest;
-			this.collapsed = Object.fromEntries(manifest.structure.sections.map((s) => [s.id, SECTION_VIEW[s.role].collapsed]));
+			this.models = index.models;
+			const wanted = new URL(location.href).searchParams.get(MODEL_PARAM);
+			const model = index.models.find((m) => m.name === wanted) ?? index.models[0];
+			const [manifest, dataset] = await Promise.all([loadManifest(model.name), loadDataset(index.datasets[0].name)]);
+			this.showManifest(manifest);
 			this.datasets = [...index.datasets, ...(await this.storedDatasets()).map(storedEntry)];
 			this.setDataset(dataset);
 			this.engine = new Engine();
-			await this.engine.load(modelUrl(manifest.model), manifest, (loaded, total) => {
-				this.progress = { loaded, total };
-			});
-			this.status = 'ready';
-			await this.run();
+			await this.loadSession(manifest, this.modelRequest);
 		} catch (err) {
 			this.fail(err);
 		}
+	}
+
+	/** Switch models: the dataset, sample, split and pinned row stay; layers, heads and dialogs reset */
+	async selectModel(name: string) {
+		if (name === this.manifest?.model || !this.engine) return;
+		const request = ++this.modelRequest;
+		try {
+			this.status = 'loading';
+			this.progress = { loaded: 0, total: 0 };
+			const manifest = await loadManifest(name);
+			if (request !== this.modelRequest) return;
+			this.showManifest(manifest);
+			const url = new URL(location.href);
+			url.searchParams.set(MODEL_PARAM, name);
+			history.replaceState(history.state, '', url);
+			await this.loadSession(manifest, request);
+		} catch (err) {
+			if (request === this.modelRequest) this.fail(err);
+		}
+	}
+
+	/** Show a model's structure; its outputs come with the next run */
+	private showManifest(manifest: Manifest) {
+		this.manifest = manifest;
+		this.result = null;
+		this.resultVersion = -1;
+		this.layers = {};
+		this.heads = {};
+		this.cell = 0;
+		this.readout = null;
+		this.expanded = null;
+		this.inspected = null;
+		this.pinnedFrom = null;
+		this.collapsed = Object.fromEntries(manifest.structure.sections.map((s) => [s.id, SECTION_VIEW[s.role].collapsed]));
+	}
+
+	private async loadSession(manifest: Manifest, request: number) {
+		await this.engine!.load(modelUrl(manifest.model), manifest, (loaded, total) => {
+			if (request === this.modelRequest) this.progress = { loaded, total };
+		});
+		if (request !== this.modelRequest) return; // another model was picked meanwhile
+		this.status = 'ready';
+		await this.run();
 	}
 
 	setDataset(dataset: Dataset) {
@@ -313,11 +435,13 @@ export class App {
 		try {
 			const result = await engine.run(buildFeeds(manifest, input));
 			if (!result) return; // superseded by a newer run
+			if (manifest !== this.manifest) return; // the model was switched meanwhile
 			this.result = { ...result, trainSize: input.trainSize, rows: input.features.length };
 			this.resultVersion = version;
 			this.status = 'ready';
 		} catch (err) {
-			this.fail(err);
+			// a switch releases the session a run may still be using: that run's error is not news
+			if (manifest === this.manifest) this.fail(err);
 		}
 	}
 

@@ -13,7 +13,7 @@
 	import { linesHeight } from '#lib/layout.ts';
 	import { headMatrix } from '#lib/tensor.ts';
 	import ColorLegend from '#lib/viz/ColorLegend.svelte';
-	import { formatValue, robustMax } from '#lib/viz/domain.ts';
+	import { formatValue, robustMax, rowScaled } from '#lib/viz/domain.ts';
 	import Heatmap from '#lib/viz/Heatmap.svelte';
 	import RowArrows from '#lib/viz/RowArrows.svelte';
 	import RowRibbons from '#lib/viz/RowRibbons.svelte';
@@ -41,11 +41,16 @@
 		for (let r = 0; r < view.rows; r++) for (let c = 0; c < view.cols; c++) if (view.get(r, c) < 0) return true;
 		return false;
 	});
-	const kind = $derived(signed ? 'diverging' : 'sequential');
-	const domain = $derived(robustMax(view, ctx.trainSize));
-	const describe = (r: number, c: number, v: number) => [
+	/** scores are colored per query row (its own min … max over the train keys): the softmax ignores a
+	 * row's common offset, and a shared scale would hide the differences within rows (Kumo Tabular's
+	 * length scale gives whole rows large offsets) */
+	const perRow = $derived(stage.kind === 'attention_scores');
+	const colors = $derived(perRow ? rowScaled(view, ctx.trainSize) : view);
+	const kind = $derived(perRow ? 'sequential' : signed ? 'diverging' : 'sequential');
+	const domain = $derived(perRow ? 1 : robustMax(view, ctx.trainSize));
+	const describe = (r: number, c: number) => [
 		`${rowName(r, ctx)} → row ${nr(c)}`,
-		`head ${nr(ctx.head)}: ${formatValue(v)}`,
+		`head ${nr(ctx.head)}: ${formatValue(view.get(r, c))}`,
 		...(c >= ctx.trainSize ? ['key is a test row: masked'] : [])
 	];
 	const label = $derived(`${stage.title}, head ${nr(ctx.head)}: ${view.rows} queries × ${view.cols} keys`);
@@ -65,10 +70,17 @@
 </script>
 
 {#if ctx.large}
-	<Heatmap {view} {kind} {domain} {...heatmapSize(view.rows, view.cols)} splitRow={ctx.trainSize}
+	<Heatmap view={colors} {kind} {domain} {...heatmapSize(view.rows, view.cols)} splitRow={ctx.trainSize}
 		splitCol={ctx.trainSize} shadeFromCol={ctx.trainSize} focus={focusMarks(ctx)} onpick={ctx.pick}
 		{label} {describe} />
-	<ColorLegend {kind} {domain} />
+	{#if perRow}
+		<p class="per-row" data-testid="per-row-colors">
+			Colors per query row, from its lowest to its highest score over the train keys: the softmax sees only
+			the differences within a row. Hover a cell for its score.
+		</p>
+	{:else}
+		<ColorLegend {kind} {domain} />
+	{/if}
 	<div class="bars"><AttentionBars {view} row={ctx.focus} {ctx} title={stage.title} /></div>
 {:else}
 	<!-- no row bands here: clicks next to the matrix don't pin a row (components/Flow.svelte) -->
@@ -86,6 +98,7 @@
 			{/if}
 		{:else if stage.kind === 'attention_probs'}
 			<svg class="link" width={gutter} {height} aria-hidden="true">
+				<path class="under" d="M {-COLUMN_GAP} {target} L {gutter - 1} {target}" />
 				<path d="M {-COLUMN_GAP} {target} L {gutter - 1} {target}" />
 				<path class="head" d="M {gutter - 7} {target - 3} L {gutter - 1} {target} L {gutter - 7} {target + 3} z" />
 				<text x={(gutter - COLUMN_GAP) / 2} y={target + 11}>softmax</text>
@@ -93,7 +106,7 @@
 		{/if}
 		<div class="matrix" style:margin-top="{top}px">
 			{#if HEADLINE[stage.kind]}<div class="headline">{HEADLINE[stage.kind]}</div>{/if}
-			<Heatmap {view} {kind} {domain} width={SIZE} height={SIZE} splitRow={ctx.trainSize} splitCol={ctx.trainSize}
+			<Heatmap view={colors} {kind} {domain} width={SIZE} height={SIZE} splitRow={ctx.trainSize} splitCol={ctx.trainSize}
 				shadeFromCol={ctx.trainSize} focus={[{ row: ctx.focus }]} onpick={pick} {label}
 				{describe} />
 		</div>
@@ -105,6 +118,12 @@
 {/if}
 
 <style>
+	.per-row {
+		margin: 4px 0 0;
+		font-size: 12px;
+		color: var(--muted);
+		max-width: 560px;
+	}
 	.bars {
 		margin-top: 12px;
 	}
@@ -147,7 +166,11 @@
 	.link path {
 		fill: none;
 		stroke: var(--series-1);
-		stroke-width: 1.5px;
+		stroke-width: 2.5px;
+	}
+	.link path.under {
+		stroke: var(--bg);
+		stroke-width: 5.5px;
 	}
 	.link .head {
 		fill: var(--series-1);

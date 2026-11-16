@@ -4,13 +4,23 @@ stage names its output's `kind` (what the tensor is), and the web frontend decid
 and each section role is shown (web/src/lib/renderers/index.ts, web/src/lib/view.ts).
 
     {
-      "inputs":   {graph input: binding}  # what each input means; bindings in INPUT_BINDINGS
-      "limits":   {"max_features": int, "max_classes": int}
-      "layers":   {"count", "heads", "accuracy", "probs"}  # per-layer probe readouts
-      "final":    {"probs", "pred", "accuracy"}
-      "sections": [{"id", "title", "role", "per_layer": bool, "stages": [stage, ...]}, ...]
+      "inputs":     {graph input: binding}  # what each input means; bindings in INPUT_BINDINGS
+      "limits":     {"max_features": int, "max_classes": int}
+      "final":      {"probs", "pred", "accuracy"}
+      "logit_lens": {"section", "probs", "accuracy", "source"}  # optional: a class readout per layer
+                                            # of a per-layer section; source in LENS_SOURCES
+      "cells":      {"section", "features", "count"}  # optional: models with one token per feature
+                                            # group; features = output (batch, cells, group) int64,
+                                            # the original feature index of each group member (-1
+                                            # for unused cells), count = output (batch,) valid cells
+      "sections":   [section, ...]
     }
-    stage = {"id", "title", "output", "kind", "formula",  # plus, optionally:
+    section = {"id", "title", "role", "per_layer": bool, "stages": [stage, ...],  # plus, optionally:
+               "layers": {"count": int, "heads": int},  # per-layer sections: their layer count and
+                                                        # the heads of their per-head stages
+               "tokens": {"readout": int}}              # token sections: the first `readout`
+                                                        # tokens are readout tokens, then the cells
+    stage = {"id", "title", "output", "kind", "formula",  # formula: LaTeX (KaTeX), see below; plus, optionally:
              "inputs": {slot: id},        # what the stage is computed from: an earlier stage of the
                                           # section, or "input" (the section's input); the slots
                                           # are fixed per kind (KINDS)
@@ -19,16 +29,24 @@ and each section role is shown (web/src/lib/renderers/index.ts, web/src/lib/view
              "breakdown": [stage, ...]}   # the steps that compute this stage, in order
 
 Sections are the forward pass's blocks, in order; `role` (SECTION_ROLES) says what the block
-does. Output names may contain "{layer}", expanded for every layer when the section is per layer.
+does. Output names may contain "{layer}", expanded for every layer of the section when it is per
+layer (each per-layer section counts its own layers).
+
+`formula` is LaTeX as KaTeX renders it (inline math, no $ delimiters; words in \\text{}): a short
+operation like `Q = x W_Q`, never weight values. web/src/lib/formulas.test.ts renders every published
+formula.
 
 Shape kinds (row_vectors, ...) say what a tensor looks like and take one optional `from` input.
 Operation kinds say how it was computed, and every one of their slots must be filled, e.g. an
-`add_norm` stage's `x` is its residual (skip connection). Breakdown stages are leaves: no inputs.
+`add_norm` stage's `x` is its residual (skip connection). `residual_add` keeps the shape of its
+`x` (row, cell or token vectors), so its axes are those of x's kind. Breakdown stages are leaves:
+no inputs.
 """
 
 ROW_VECTORS = ("rows", "batch", "dim")
 HEAD_VECTORS = ("batch", "heads", "rows", "dim")
 ATTENTION = ("batch", "heads", "rows", "rows")
+SAME_AS_X = None  # axes of the stage its `x` input names
 
 # kind -> (axes of the ONNX output, input slots). The rank is checked against the graph.
 KINDS = {
@@ -36,7 +54,20 @@ KINDS = {
     "row_vectors": (ROW_VECTORS, ("from",)),  # one vector per row
     "feature_mask": (("batch", "features"), ("from",)),  # bool per feature
     "head_vectors": (HEAD_VECTORS, ("from",)),  # one vector per head and row
+    "head_scalars": (("batch", "heads"), ("from",)),  # one number per head (e.g. a query scale)
     "class_probs": (("rows", "batch", "classes"), ("from",)),  # probabilities per row
+    "cell_vectors": (("rows", "batch", "cells", "dim"), ("from",)),  # one vector per row and cell
+    "cell_head_vectors": (("batch", "cells", "heads", "rows", "dim"), ("from",)),  # per cell, head and row
+    "token_vectors": (("rows", "batch", "tokens", "dim"), ("from",)),  # a row's tokens (readouts + cells)
+    "token_head_vectors": (("rows", "batch", "heads", "tokens", "dim"), ("from",)),
+    "token_attention": (("rows", "batch", "heads", "tokens", "tokens"), ("from",)),  # within a row
+    "point_vectors": (("batch", "cells", "points", "dim"), ("from",)),  # learned (inducing) points per cell
+    "point_head_vectors": (("batch", "cells", "heads", "points", "dim"), ("from",)),
+    "point_row_attention": (("batch", "cells", "heads", "points", "rows"), ("from",)),  # points attend to rows
+    "row_point_attention": (("batch", "cells", "heads", "rows", "points"), ("from",)),  # rows attend to points
+    # rows x train rows per cell through the inducing points: mean over heads of from_points (rows <-
+    # points) times mean over heads of to_points (points <- rows), an attention rollout
+    "induced_attention": (("batch", "cells", "rows", "rows"), ("to_points", "from_points")),
     # operation kinds
     "query": (HEAD_VECTORS, ("from",)),
     "key": (HEAD_VECTORS, ("from",)),
@@ -45,11 +76,18 @@ KINDS = {
     "attention_probs": (ATTENTION, ("scores",)),  # queries x keys, rows sum to 1
     "attention_context": (HEAD_VECTORS, ("probs", "value")),  # probs · value
     "add_norm": (ROW_VECTORS, ("x", "sublayer")),  # norm(x + sublayer); x is the residual
+    "residual_add": (SAME_AS_X, ("x", "sublayer")),  # x + sublayer (pre-norm blocks); x is the residual
 }
-SHAPE_KINDS = {"row_vectors", "feature_mask", "head_vectors", "class_probs"}
+SHAPE_KINDS = {k for k, (_, slots) in KINDS.items() if slots == ("from",)} - {"query", "key", "value"}
 
 # What a section of the forward pass does
 SECTION_ROLES = {"preprocessing", "embedding", "layer", "prediction"}
+
+# Where a logit lens' per-layer readouts come from
+LENS_SOURCES = {
+    "trained",  # a probe trained per layer
+    "final_head",  # the model's own final norm + head applied to every layer (untrained)
+}
 
 # What a graph input means, i.e. how the frontend fills it
 INPUT_BINDINGS = {
@@ -81,18 +119,49 @@ def add_norm_breakdown(x: tuple[str, str], sublayer: tuple[str, str], prefix: st
     are (output, title); prefix names the <prefix>_{residual, norm_mean, norm_std, normalized}
     outputs; output is the normed result."""
     return [
-        stage("x", x[1], x[0], "row_vectors", "x"),
-        stage("sublayer", sublayer[1], sublayer[0], "row_vectors", "f(x)"),
-        stage("residual", "Residual sum", f"{prefix}_residual", "row_vectors", "s = x + w · f(x)"),
-        stage("mean", "Mean", f"{prefix}_norm_mean", "row_vectors", "μ = mean(s)"),
-        stage("std", "Std", f"{prefix}_norm_std", "row_vectors", "σ = √(var(s) + ε)"),
-        stage("normalized", "Normalized", f"{prefix}_normalized", "row_vectors", "n = (s − μ) / σ"),
-        stage("output", "Scale & shift", output, "row_vectors", "γ ⊙ n + β"),
+        stage("x", x[1], x[0], "row_vectors", r"x"),
+        stage("sublayer", sublayer[1], sublayer[0], "row_vectors", r"f(x)"),
+        stage("residual", "Residual sum", f"{prefix}_residual", "row_vectors", r"s = x + w \cdot f(x)"),
+        stage("mean", "Mean", f"{prefix}_norm_mean", "row_vectors", r"\mu = \operatorname{mean}(s)"),
+        stage("std", "Std", f"{prefix}_norm_std", "row_vectors", r"\sigma = \sqrt{\operatorname{var}(s) + \varepsilon}"),
+        stage("normalized", "Normalized", f"{prefix}_normalized", "row_vectors", r"n = \frac{s - \mu}{\sigma}"),
+        stage("output", "Scale & shift", output, "row_vectors", r"\gamma \odot n + \beta"),
+    ]
+
+
+def attention_stages(prefix: str, *, q: str = r"Q = x W_Q", k: str = r"K = x W_K", v: str = r"V = x W_V",
+                     scores: str = r"S = \frac{Q K^\top}{\sqrt{d}}",
+                     probs: str = r"P = \operatorname{softmax}_{\text{train keys}}(S)",
+                     out: str = r"\operatorname{concat}(\text{heads})\, W_O", part: str = "Attention",
+                     x: str = SECTION_INPUT,
+                     breakdowns: dict[str, list[dict]] | None = None) -> list[dict]:
+    """The stages of a multi-head attention over rows, in order: query, key, value (from `x`), scores,
+    probabilities, context, attention output. Outputs are <prefix>_{q, k, v, scores, probs, context, out};
+    the formulas are the arguments; `breakdowns` adds steps to q / k / v (by stage id)."""
+    breakdowns = breakdowns or {}
+    qkv = [stage(id, title, f"{prefix}_{id}", id_kind, formula, inputs={"from": x}, part=part,
+                 breakdown=breakdowns.get(id))
+           for id, title, id_kind, formula in (("q", "Query", "query", q), ("k", "Key", "key", k),
+                                               ("v", "Value", "value", v))]
+    return qkv + [
+        stage("scores", "Scores", f"{prefix}_scores", "attention_scores", scores,
+              inputs={"query": "q", "key": "k"}, part=part),
+        stage("probs", "Attention", f"{prefix}_probs", "attention_probs", probs, inputs={"scores": "scores"},
+              part=part),
+        stage("context", "Context", f"{prefix}_context", "attention_context", r"P V",
+              inputs={"probs": "probs", "value": "v"}, part=part),
+        stage("attn_out", "Attention output", f"{prefix}_out", "row_vectors", out, inputs={"from": "context"},
+              part=part),
     ]
 
 
 def expand(name: str, layers: int) -> list[str]:
     return [name.format(layer=l) for l in range(layers)] if "{layer}" in name else [name]
+
+
+def section_layers(section: dict) -> int:
+    """How many layers a section's "{layer}" names expand to (0 = not per layer)."""
+    return section.get("layers", {}).get("count", 0) if section.get("per_layer") else 0
 
 
 def validate_structure(structure: dict, input_names: list[str], output_ranks: dict[str, int]) -> list[str]:
@@ -101,15 +170,38 @@ def validate_structure(structure: dict, input_names: list[str], output_ranks: di
     if set(structure["inputs"]) != set(input_names):
         errors.append(f"structure inputs {sorted(structure['inputs'])} != graph inputs {sorted(input_names)}")
     errors += [f"unknown input binding {b!r}" for b in structure["inputs"].values() if b not in INPUT_BINDINGS]
+    if "layers" in structure:
+        errors.append("top-level 'layers' is gone: per-layer sections carry 'layers', probes are 'logit_lens'")
 
-    layers = structure["layers"]["count"]
-    referenced = [(n, None) for key in ("accuracy", "probs") for n in expand(structure["layers"][key], layers)]
-    referenced += [(structure["final"][key], None) for key in ("probs", "pred", "accuracy")]
+    sections = {s["id"]: s for s in structure["sections"]}
+    referenced = [(structure["final"][key], None) for key in ("probs", "pred", "accuracy")]
+    if lens := structure.get("logit_lens"):
+        if lens.get("source") not in LENS_SOURCES:
+            errors.append(f"logit_lens: unknown source {lens.get('source')!r}")
+        lens_section = sections.get(lens.get("section"))
+        if lens_section is None or not lens_section.get("per_layer"):
+            errors.append(f"logit_lens: section {lens.get('section')!r} is not a per-layer section")
+        else:
+            referenced += [(n, None) for key in ("accuracy", "probs")
+                           for n in expand(lens[key], section_layers(lens_section))]
+    if cells := structure.get("cells"):
+        if cells.get("section") not in sections:
+            errors.append(f"cells: unknown section {cells.get('section')!r}")
+        referenced += [(cells["features"], None), (cells["count"], None)]
+        for name, rank in ((cells["features"], 3), (cells["count"], 1)):
+            if output_ranks.get(name, rank) != rank:
+                errors.append(f"cells: output {name!r} must have rank {rank}")
+
     for section in structure["sections"]:
         if section.get("role") not in SECTION_ROLES:
             errors.append(f"section {section['id']}: unknown role {section.get('role')!r}")
         if not isinstance(section.get("per_layer"), bool):
             errors.append(f"section {section['id']}: per_layer must be a bool")
+        elif section["per_layer"] and not (isinstance(section.get("layers"), dict)
+                                           and section["layers"].get("count", 0) > 0):
+            errors.append(f"section {section['id']}: a per-layer section needs layers.count > 0")
+        layers = section_layers(section)
+        kinds = {}  # stage id -> kind, to resolve SAME_AS_X
         seen = {SECTION_INPUT}
         for s in section["stages"]:
             where = f"stage {section['id']}.{s['id']}"
@@ -119,8 +211,10 @@ def validate_structure(structure: dict, input_names: list[str], output_ranks: di
                 if sub["kind"] not in KINDS:
                     errors.append(f"{where}: unknown kind {sub['kind']!r}")
                     continue
-                names = expand(sub["output"], layers if section.get("per_layer") else 0) or [sub["output"]]
-                referenced += [(n, sub["kind"]) for n in names]
+                kind = sub["kind"]
+                if KINDS[kind][0] is SAME_AS_X:
+                    kind = kinds.get(s.get("inputs", {}).get("x")) if sub is s else None
+                referenced += [(n, kind) for n in expand(sub["output"], layers)]
             if s["kind"] in KINDS:
                 inputs, slots = s.get("inputs", {}), KINDS[s["kind"]][1]
                 errors += [f"{where}: kind {s['kind']!r} has no input slot {k!r}" for k in inputs if k not in slots]
@@ -128,6 +222,8 @@ def validate_structure(structure: dict, input_names: list[str], output_ranks: di
                     errors += [f"{where}: input slot {k!r} is empty" for k in slots if k not in inputs]
                 errors += [f"{where}: input {k} = {v!r} is not an earlier stage" for k, v in inputs.items()
                            if v not in seen]
+                own = s["kind"] if KINDS[s["kind"]][0] is not SAME_AS_X else kinds.get(inputs.get("x"))
+                kinds[s["id"]] = own
             seen.add(s["id"])
     for name, kind in referenced:
         if name not in output_ranks:

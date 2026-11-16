@@ -13,8 +13,8 @@ from tfm_tabpfn_v1.loader import CHECKPOINT_NAME
 from tfm_viz import WEIGHTS_DIR
 from tfm_viz.data import sample_task
 from tfm_viz.exporters.base import ExportSpec, HookCapture
-from tfm_viz.exporters.readout import READOUT_SUFFIXES, readout
-from tfm_viz.structure import SECTION_INPUT, add_norm_breakdown, stage
+from tfm_viz.exporters.readout import READOUT_SUFFIXES, readouts
+from tfm_viz.structure import SECTION_INPUT, add_norm_breakdown, attention_stages, stage
 
 CHECKPOINT = WEIGHTS_DIR / "tabpfn_v1" / CHECKPOINT_NAME
 NUM_LAYERS = 12
@@ -97,10 +97,8 @@ class TabPFNGraph(nn.Module):
         x_model = self.preprocessor(x, train_size)
         outputs = self.hooks.take()
         outputs.update(zip(MODEL_OUTPUT_NAMES, self.hooked(x_model, y, train_size, layer_weights)))
-        prefixes = [f"layer_{l}_probe" for l in PROBE_LAYERS] + ["final"]
-        for prefix in prefixes:
-            outputs.update(readout(prefix, outputs[f"{prefix}_logits"], y, train_size, num_classes,
-                                   SOFTMAX_TEMPERATURE))
+        readouts(outputs, [f"layer_{l}_probe" for l in PROBE_LAYERS] + ["final"], y, train_size, num_classes,
+                 SOFTMAX_TEMPERATURE)
         return tuple(outputs[name] for name in OUTPUT_NAMES)
 
 
@@ -123,55 +121,43 @@ def structure(num_heads: int, max_features: int, max_classes: int) -> dict:
         "inputs": {"x": "features", "y": "labels", "train_size": "train_size",
                    "num_classes": "num_classes", "layer_weights": "default_layer_weights"},
         "limits": {"max_features": max_features, "max_classes": max_classes},
-        "layers": {"count": NUM_LAYERS, "heads": num_heads,
-                   "accuracy": "layer_{layer}_probe_accuracy", "probs": "layer_{layer}_probe_probs"},
+        "logit_lens": {"section": "layer", "source": "trained",
+                       "accuracy": "layer_{layer}_probe_accuracy", "probs": "layer_{layer}_probe_probs"},
         "final": {"probs": "final_probs", "pred": "final_pred", "accuracy": "final_accuracy"},
         "sections": [
             {"id": "preprocess", "title": "Preprocessing", "role": "preprocessing", "per_layer": False, "stages": [
                 stage("normalized", "Normalize", "preprocess_normalized", "row_vectors",
-                      "(x − mean_train) / std_train", inputs={"from": SECTION_INPUT}),
+                      r"\frac{x - \mu_{\text{train}}}{\sigma_{\text{train}}}", inputs={"from": SECTION_INPUT}),
                 stage("used_features", "Drop constant features", "preprocess_used_features", "feature_mask",
-                      "keep if min_train ≠ max_train", inputs={"from": SECTION_INPUT}),
+                      r"\text{keep } x_j \text{ if } \min_{\text{train}} x_j \neq \max_{\text{train}} x_j", inputs={"from": SECTION_INPUT}),
                 stage("outliers_removed", "Soft-clip outliers", "preprocess_outliers_removed", "row_vectors",
-                      "clip beyond mean ± 4·std of the train inliers", inputs={"from": "normalized"}),
+                      r"\text{soft-clip beyond } \mu \pm 4\sigma \text{ of the train inliers}", inputs={"from": "normalized"}),
                 stage("model_input", "Model input", "preprocess_output", "row_vectors",
-                      "x · 100 / #used, zero-padded to 100", inputs={"from": "outliers_removed"}),
+                      r"x \cdot \frac{100}{\#\text{used}},\ \text{zero-padded to } 100", inputs={"from": "outliers_removed"}),
             ]},
             {"id": "embedding", "title": "Embedding", "role": "embedding", "per_layer": False, "stages": [
-                stage("embedding", "Embedding", "embedding", "row_vectors", "x · W_x + y · W_y (train rows only)",
+                stage("embedding", "Embedding", "embedding", "row_vectors", r"x W_x + y W_y \quad (y \text{ on train rows only})",
                       inputs={"from": SECTION_INPUT}),
             ]},
-            {"id": "layer", "title": "Layer", "role": "layer", "per_layer": True, "stages": [
-                stage("q", "Query", "layer_{layer}_attn_q", "query", "Q = x · W_Q",
-                      inputs={"from": SECTION_INPUT}, part="Attention"),
-                stage("k", "Key", "layer_{layer}_attn_k", "key", "K = x · W_K",
-                      inputs={"from": SECTION_INPUT}, part="Attention"),
-                stage("v", "Value", "layer_{layer}_attn_v", "value", "V = x · W_V",
-                      inputs={"from": SECTION_INPUT}, part="Attention"),
-                stage("scores", "Scores", "layer_{layer}_attn_scores", "attention_scores", "Q · Kᵀ / √d",
-                      inputs={"query": "q", "key": "k"}, part="Attention"),
-                stage("probs", "Attention", "layer_{layer}_attn_probs", "attention_probs",
-                      "softmax over the train-row keys", inputs={"scores": "scores"}, part="Attention"),
-                stage("context", "Context", "layer_{layer}_attn_context", "attention_context", "P · V",
-                      inputs={"probs": "probs", "value": "v"}, part="Attention"),
-                stage("attn_out", "Attention output", "layer_{layer}_attn_out", "row_vectors",
-                      "concat(heads) · W_O", inputs={"from": "context"}, part="Attention"),
+            {"id": "layer", "title": "Layer", "role": "layer", "per_layer": True,
+             "layers": {"count": NUM_LAYERS, "heads": num_heads}, "stages": [
+                *attention_stages("layer_{layer}_attn"),
                 stage("post_attn", "Add & norm", "layer_{layer}_post_attn", "add_norm",
-                      "h = LayerNorm(x + w · attn)", inputs={"x": SECTION_INPUT, "sublayer": "attn_out"},
+                      r"h = \operatorname{LayerNorm}(x + w \cdot \operatorname{attn}(x))", inputs={"x": SECTION_INPUT, "sublayer": "attn_out"},
                       part="Attention",
                       breakdown=add_norm_breakdown(("layer_{layer}_input", "Layer input"),
                                                    ("layer_{layer}_attn_out", "Attention output"),
                                                    "layer_{layer}_attn", "layer_{layer}_post_attn")),
-                stage("mlp_out", "MLP", "layer_{layer}_mlp_out", "row_vectors", "GELU(h · W_1) · W_2",
+                stage("mlp_out", "MLP", "layer_{layer}_mlp_out", "row_vectors", r"\operatorname{GELU}(h W_1)\, W_2",
                       inputs={"from": "post_attn"}, part="MLP"),
-                stage("output", "Add & norm", "layer_{layer}_output", "add_norm", "LayerNorm(h + w · mlp)",
+                stage("output", "Add & norm", "layer_{layer}_output", "add_norm", r"\operatorname{LayerNorm}(h + w \cdot \operatorname{MLP}(h))",
                       inputs={"x": "post_attn", "sublayer": "mlp_out"}, part="MLP",
                       breakdown=add_norm_breakdown(("layer_{layer}_post_attn", "h"),
                                                    ("layer_{layer}_mlp_out", "MLP output"),
                                                    "layer_{layer}_mlp", "layer_{layer}_output")),
             ]},
             {"id": "final", "title": "Prediction", "role": "prediction", "per_layer": False, "stages": [
-                stage("final", "Prediction", "final_probs", "class_probs", "softmax(decoder(output) / 0.8)",
+                stage("final", "Prediction", "final_probs", "class_probs", r"\operatorname{softmax}\left(\frac{\operatorname{decoder}(x)}{0.8}\right)",
                       inputs={"from": SECTION_INPUT}),
             ]},
         ],
@@ -211,6 +197,7 @@ def build() -> ExportSpec:
         output_names=OUTPUT_NAMES,
         dynamic_axes=dynamic_axes,
         metadata={
+            "title": "TabPFN v1",
             "num_layers": NUM_LAYERS,
             "num_heads": config["nhead"],
             "head_dim": config["emsize"] // config["nhead"],

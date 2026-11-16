@@ -17,11 +17,25 @@ export type Kind =
 	| 'attention_scores' // (batch, heads, rows, rows) {query, key}, before the softmax
 	| 'attention_probs' // (batch, heads, rows, rows) {scores}, rows sum to 1
 	| 'attention_context' // (batch, heads, rows, dim) {probs, value}
-	| 'add_norm'; // (rows, batch, dim) {x, sublayer}; x is the residual
+	| 'add_norm' // (rows, batch, dim) {x, sublayer}, x is the residual
+	| 'residual_add' // the shape of x {x, sublayer}: x + sublayer (pre-norm blocks)
+	| 'head_scalars' // (batch, heads) one number per head
+	| 'cell_vectors' // (rows, batch, cells, dim) one vector per row and cell (feature group)
+	| 'cell_head_vectors' // (batch, cells, heads, rows, dim)
+	| 'token_vectors' // (rows, batch, tokens, dim) the tokens of a row: readout tokens, then cells
+	| 'token_head_vectors' // (rows, batch, heads, tokens, dim)
+	| 'token_attention' // (rows, batch, heads, tokens, tokens) attention within each row
+	| 'point_vectors' // (batch, cells, points, dim) learned (inducing) points per cell
+	| 'point_head_vectors' // (batch, cells, heads, points, dim)
+	| 'point_row_attention' // (batch, cells, heads, points, rows) points attend to rows
+	| 'row_point_attention' // (batch, cells, heads, rows, points) rows attend to points
+	| 'induced_attention'; // (batch, cells, rows, rows) {to_points, from_points}, rollout through the points
 /** Input slots of the kinds: shape kinds and query / key / value take `from` */
-export type Slot = 'from' | 'query' | 'key' | 'scores' | 'probs' | 'value' | 'x' | 'sublayer';
+export type Slot = 'from' | 'query' | 'key' | 'scores' | 'probs' | 'value' | 'x' | 'sublayer' | 'to_points' | 'from_points';
 /** What a section of the forward pass does */
 export type SectionRole = 'preprocessing' | 'embedding' | 'layer' | 'prediction';
+/** Where a logit lens' per-layer readouts come from */
+export type LensSource = 'trained' | 'final_head';
 /** What a graph input means, i.e. how the UI fills it */
 export type InputBinding = 'features' | 'labels' | 'train_size' | 'num_classes' | 'default_layer_weights';
 
@@ -31,6 +45,7 @@ export interface Stage {
 	/** ONNX output name; "{layer}" is replaced by the layer index in per-layer sections */
 	output: string;
 	kind: Kind;
+	/** LaTeX (KaTeX), e.g. "Q = x W_Q" */
 	formula: string;
 	/** what the stage is computed from: an earlier stage id of the section, or "input" */
 	inputs?: Partial<Record<Slot, string>>;
@@ -46,13 +61,28 @@ export interface Section {
 	role: SectionRole;
 	per_layer: boolean;
 	stages: Stage[];
+	/** per-layer sections: their layer count and the heads of their per-head stages */
+	layers?: { count: number; heads: number };
+	/** token sections: the first `readout` tokens are readout tokens, then one per cell */
+	tokens?: { readout: number };
+}
+
+/** A class readout per layer of a per-layer section ("{layer}" in the output names) */
+export interface LogitLens {
+	section: string;
+	source: LensSource;
+	probs: string;
+	accuracy: string;
 }
 
 export interface Structure {
 	inputs: Record<string, InputBinding>;
 	limits: { max_features: number; max_classes: number };
-	layers: { count: number; heads: number; accuracy: string; probs: string };
 	final: { probs: string; pred: string; accuracy: string };
+	logit_lens?: LogitLens;
+	/** models with one token per feature group: the outputs (batch, cells, group) original feature
+	 * index of each cell's members (-1 = unused cell) and (batch,) the number of valid cells */
+	cells?: { section: string; features: string; count: string };
 	sections: Section[];
 }
 
@@ -64,6 +94,7 @@ export interface TensorInfo {
 
 export interface Manifest {
 	model: string;
+	title?: string;
 	inputs: TensorInfo[];
 	outputs: TensorInfo[];
 	default_layer_weights: number[][];
@@ -104,8 +135,14 @@ export interface DatasetEntry {
 	group: DatasetGroup;
 }
 
+export interface ModelEntry {
+	name: string;
+	title: string;
+}
+
 export interface Index {
-	models: string[];
+	/** the first opens unless the URL names another (?model=) */
+	models: ModelEntry[];
 	datasets: DatasetEntry[];
 }
 

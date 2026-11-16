@@ -29,7 +29,15 @@
 
 <header>
 	<h1>TFM Explainer</h1>
-	{#if app.manifest}<span class="model">{app.manifest.model} · {app.dataset?.title}</span>{/if}
+	{#if app.models.length > 0}
+		<label class="model">
+			Model
+			<select data-testid="model" value={app.manifest?.model} onchange={(e) => app.selectModel(e.currentTarget.value)}>
+				{#each app.models as model (model.name)}<option value={model.name}>{model.title}</option>{/each}
+			</select>
+		</label>
+	{/if}
+	{#if app.dataset}<span class="dataset">{app.dataset.title}</span>{/if}
 </header>
 
 <main style={layoutStyle}>
@@ -59,6 +67,12 @@
 		margin: 0;
 	}
 	.model {
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
+		color: var(--muted);
+	}
+	.dataset {
 		color: var(--muted);
 	}
 	main {

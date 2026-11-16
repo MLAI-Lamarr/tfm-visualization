@@ -3,11 +3,16 @@
 	// with a breakdown shows the pinned row's computation (BreakdownMath), then its sub-steps, left to right, as wide row-aligned columns over
 	// the rows listed in the flow. A Q / K / V column shows its three matrices side by side, and an
 	// attention's probabilities are followed by what the flow leaves out (context, attention
-	// output) over every row, rows aligned, with arrows at the pinned row.
+	// output) over every row, rows aligned, with arrows at the pinned row. A column that steps of
+	// its part fold into (lib/flow.ts: cell and token parts) shows them below, row-aligned, ending
+	// in the stage itself. Views of one cell or token get a cell / token pager.
+	import Tex from '#lib/viz/Tex.svelte';
 	import { nr } from '#lib/numbering.ts';
 	import { afterAttention, flowColumns } from '#lib/flow.ts';
+	import { cellLabel, headCount, shapeKind, tokenLabel } from '#lib/structure.ts';
 	import { heatmapSize } from '#lib/renderers/props.ts';
 	import { PER_HEAD, RENDERERS } from '#lib/renderers/index.ts';
+	import { PER_CELL, PER_TOKEN, ROW_ATTENTION } from '#lib/renderers/views.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { lineHeight } from '#lib/layout.ts';
 	import { fill } from '#lib/tensor.ts';
@@ -28,9 +33,27 @@
 	const attention = $derived(
 		section && stage?.kind === 'attention_probs' ? [stage, ...afterAttention(section.stages, stage)] : null
 	);
-	const heads = $derived(structure.layers.heads);
-	const perHead = $derived(qkv !== null || (!!stage && PER_HEAD.has(stage.kind)));
+	/** the steps that fold into this column, then the stage itself */
+	const folded = $derived.by(() => {
+		const column = section && flowColumns(section.stages).find((c) => c.id === app.expanded?.stage);
+		if (column?.kind !== 'stage' || !column.folded.length) return [];
+		// a vector stage ends its steps; an attention is shown whole above
+		return ATTENTION_KINDS.has(column.stage.kind) ? column.folded : [...column.folded, column.stage];
+	});
+	const shown = $derived([...(stage ? [stage] : []), ...(stage?.breakdown ?? []), ...folded]);
+	const kinds = $derived(section ? shown.map((s) => shapeKind(structure, section, s)) : []);
+	const cells = $derived(app.cells);
+	const names = $derived(app.dataset?.feature_names ?? []);
+	const perCell = $derived(!!cells && kinds.some((k) => PER_CELL.has(k)));
+	const perToken = $derived(!!cells && kinds.some((k) => PER_TOKEN.has(k)));
+	const tokenCount = $derived(cells ? cells.readout + cells.count : 0);
+	const heads = $derived(headCount(section));
+	const head = $derived(app.headOf(section));
+	const layer = $derived(section ? app.layerOf(section) : 0);
+	const perHead = $derived(qkv !== null || kinds.some((k) => PER_HEAD.has(k)));
 	const BREAKDOWN_SCALE = 2.5;
+	/** stages drawn as a whole attention matrix */
+	const ATTENTION_KINDS = new Set(['attention_scores', 'attention_probs', 'induced_attention', 'token_attention']);
 	/** three matrices side by side */
 	const QKV_SCALE = 0.3;
 	/** context and attention output next to the probability matrix */
@@ -50,23 +73,37 @@
 		<header>
 			<div>
 				<h2 id="stage-dialog-title">
-					{section.title}{section.per_layer ? ` ${nr(app.layer)}` : ''} · {stage?.title ??
+					{section.title}{section.per_layer ? ` ${nr(layer)}` : ''} · {stage?.title ??
 						qkv!.map((s) => s.title).join(' / ')}
 				</h2>
-				{#if stage?.formula && !attention}<div class="formula">{stage.formula}</div>{/if}
+				{#if stage?.formula && !attention}<div class="formula"><Tex tex={stage.formula} /></div>{/if}
 			</div>
+			{#if perCell && cells}
+				<div class="pager selector">
+					<button aria-label="Previous cell" disabled={app.cellIndex === 0} onclick={() => app.selectCell(app.cellIndex - 1)}>‹</button>
+					<span data-testid="dialog-cell" title={cellLabel(cells, app.cellIndex, names)}>{cellLabel(cells, app.cellIndex, names)}</span>
+					<button aria-label="Next cell" disabled={app.cellIndex === cells.count - 1} onclick={() => app.selectCell(app.cellIndex + 1)}>›</button>
+				</div>
+			{/if}
+			{#if perToken && cells}
+				<div class="pager selector">
+					<button aria-label="Previous token" disabled={app.token === 0} onclick={() => app.selectToken(app.token - 1)}>‹</button>
+					<span data-testid="dialog-token" title={tokenLabel(cells, app.token, names)}>{tokenLabel(cells, app.token, names)}</span>
+					<button aria-label="Next token" disabled={app.token === tokenCount - 1} onclick={() => app.selectToken(app.token + 1)}>›</button>
+				</div>
+			{/if}
 			{#if perHead}
 				<div class="pager">
-					<button aria-label="Previous head" disabled={app.head === 0} onclick={() => (app.head -= 1)}>‹</button>
-					<span>Head {nr(app.head)} / {heads}</span>
-					<button aria-label="Next head" disabled={app.head === heads - 1} onclick={() => (app.head += 1)}>›</button>
+					<button aria-label="Previous head" disabled={head === 0} onclick={() => app.setHead(section, head - 1)}>‹</button>
+					<span>Head {nr(head)} / {heads}</span>
+					<button aria-label="Next head" disabled={head === heads - 1} onclick={() => app.setHead(section, head + 1)}>›</button>
 				</div>
 			{/if}
 			<button class="close" aria-label="Close" onclick={() => dialog.close()}>✕</button>
 		</header>
 		{#if qkv}
 			<p class="hint">
-				Every row's {qkv.map((s) => s.title.toLowerCase()).join(', ')} for head {nr(app.head)}. Hover a cell for its value;
+				Every row's {qkv.map((s) => s.title.toLowerCase()).join(', ')} for head {nr(head)}. Hover a cell for its value;
 				click a row to pin it.
 			</p>
 			<div class="matrices" data-testid="qkv">
@@ -75,10 +112,10 @@
 					<div class="step" data-step={sub.id}>
 						<div class="step-head">
 							<div class="step-title">{sub.title}</div>
-							<div class="formula">{sub.formula}</div>
+							<div class="formula"><Tex tex={sub.formula} /></div>
 						</div>
-						<SubRenderer tensor={app.result.outputs[fill(sub.output, app.layer)]} stage={sub}
-							ctx={renderContext(app, true, QKV_SCALE)} />
+						<SubRenderer tensor={app.result.outputs[fill(sub.output, layer)]} stage={sub}
+							ctx={renderContext(app, true, QKV_SCALE, section)} />
 					</div>
 				{/each}
 			</div>
@@ -87,7 +124,7 @@
 			{@const height = heatmapSize(rows, rows).height}
 			{@const y = ((app.focus + 0.5) / rows) * height}
 			<p class="hint">
-				Each row's attention over the train rows, then what it gathers: the context (P · V, head {nr(app.head)}) and
+				Each row's attention over the train rows, then what it gathers: the context (P · V, head {nr(head)}) and
 				the attention output (all heads), for every row. Hover a cell for its value; click a row to pin it.
 			</p>
 			<div class="attention" data-testid="attention-steps">
@@ -101,19 +138,26 @@
 					{/if}
 					<div class="step-head" style:grid-column={2 * i + 1}>
 						<div class="step-title">{sub.title}</div>
-						<div class="formula">{sub.formula}</div>
+						<div class="formula"><Tex tex={sub.formula} /></div>
 					</div>
 					<div class="step" data-step={sub.id} style:grid-column={2 * i + 1}>
-						<SubRenderer tensor={app.result.outputs[fill(sub.output, app.layer)]} stage={sub}
-							ctx={renderContext(app, true, i === 0 ? 1 : STEP_SCALE)} />
+						<SubRenderer tensor={app.result.outputs[fill(sub.output, layer)]} stage={sub}
+							ctx={renderContext(app, true, i === 0 ? 1 : STEP_SCALE, section)} />
 					</div>
 				{/each}
 			</div>
 		{:else if stage?.breakdown}
 			{@const row = app.focus}
+			{#if ROW_ATTENTION.has(stage.kind)}
+				{@const Renderer = RENDERERS[stage.kind]}
+				<div class="body attention-view">
+					<Renderer tensor={app.result.outputs[fill(stage.output, layer)]} {stage} ctx={renderContext(app, true, 1, section)} />
+				</div>
+				<h3 class="steps-title">How it is computed</h3>
+			{/if}
 			<BreakdownMath steps={stage.breakdown}
-				tensors={stage.breakdown.map((sub) => app.result!.outputs[fill(sub.output, app.layer)])}
-				{row} rowLabel="{row < app.result.trainSize ? 'train' : 'test'} row {nr(row)}" />
+				tensors={stage.breakdown.map((sub) => app.result!.outputs[fill(sub.output, layer)])}
+				{row} selection={app.selection(section)} rowLabel="{row < app.result.trainSize ? 'train' : 'test'} row {nr(row)}" />
 			<p class="hint">
 				Each step for the rows listed in the flow (expand rows in the table to see more). Hover a value; click a
 				row to pin it and show its computation above.
@@ -123,7 +167,7 @@
 					{#each app.rowLines as line}
 						<div style:height="{lineHeight(line)}px" class:border={line.kind === 'border'}
 							class:pinned={line.kind === 'row' && line.row === app.focus}>
-							{line.kind === 'row' ? line.row : line.kind === 'gap' ? '⋯' : ''}
+							{line.kind === 'row' ? nr(line.row) : line.kind === 'gap' ? '⋯' : ''}
 						</div>
 					{/each}
 				</div>
@@ -133,21 +177,50 @@
 					<div class="step" data-step={sub.id}>
 						<div class="step-head">
 							<div class="step-title">{sub.title}</div>
-							<div class="formula">{sub.formula}</div>
+							<div class="formula"><Tex tex={sub.formula} /></div>
 						</div>
-						<SubRenderer tensor={app.result.outputs[fill(sub.output, app.layer)]} stage={sub}
-							ctx={renderContext(app, false, BREAKDOWN_SCALE)} />
+						<SubRenderer tensor={app.result.outputs[fill(sub.output, layer)]} stage={sub}
+							ctx={renderContext(app, false, BREAKDOWN_SCALE, section)} />
 					</div>
 				{/each}
 			</div>
 		{:else if stage}
 			{@const Renderer = RENDERERS[stage.kind]}
+			{@const tensor = app.result.outputs[fill(stage.output, layer)]}
 			<p class="hint">
 				Hover a cell for its value. Click a row to pin it (▸ marks the pinned row); the line marks the split
 				between train rows (above / left) and test rows.
 			</p>
 			<div class="body">
-				<Renderer tensor={app.result.outputs[fill(stage.output, app.layer)]} {stage} ctx={renderContext(app, true)} />
+				<Renderer {tensor} {stage} ctx={renderContext(app, true, 1, section)} />
+			</div>
+		{/if}
+		{#if folded.length}
+			<h3 class="steps-title">How it is computed</h3>
+			<p class="hint">
+				The steps this column stands for in the flow, for the rows listed there. Hover a value; click a row to pin it.
+			</p>
+			<div class="breakdown" data-testid="folded">
+				<div class="labels" aria-hidden="true">
+					{#each app.rowLines as line}
+						<div style:height="{lineHeight(line)}px" class:border={line.kind === 'border'}
+							class:pinned={line.kind === 'row' && line.row === app.focus}>
+							{line.kind === 'row' ? nr(line.row) : line.kind === 'gap' ? '⋯' : ''}
+						</div>
+					{/each}
+				</div>
+				{#each folded as sub, i (sub.id)}
+					{#if i > 0}<span class="op" aria-hidden="true">→</span>{/if}
+					{@const SubRenderer = RENDERERS[sub.kind]}
+					<div class="step" data-step={sub.id}>
+						<div class="step-head">
+							<div class="step-title">{sub.title}</div>
+							<div class="formula"><Tex tex={sub.formula} /></div>
+						</div>
+						<SubRenderer tensor={app.result.outputs[fill(sub.output, layer)]} stage={sub}
+							ctx={renderContext(app, false, BREAKDOWN_SCALE, section)} />
+					</div>
+				{/each}
 			</div>
 		{/if}
 	{/if}
@@ -160,7 +233,8 @@
 		background: var(--surface-raised);
 		color: var(--text);
 		padding: 16px 20px 20px 32px;
-		max-width: min(960px, calc(100vw - 32px));
+		/* as wide as its content needs (formulas stay on one line), up to the window */
+		max-width: calc(100vw - 32px);
 		max-height: calc(100vh - 32px);
 	}
 	dialog::backdrop {
@@ -181,12 +255,20 @@
 	.formula {
 		font: 12px var(--mono);
 		color: var(--muted);
+		white-space: nowrap;
 	}
 	.pager {
 		display: flex;
 		gap: 6px;
 		align-items: center;
 		font-weight: 600;
+	}
+	.selector span {
+		max-width: 260px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-weight: 400;
 	}
 	.close {
 		border: none;
@@ -201,7 +283,7 @@
 		margin: 6px 0 12px;
 	}
 	dialog.wide {
-		max-width: min(1240px, calc(100vw - 32px));
+		max-width: calc(100vw - 32px);
 	}
 	.attention {
 		display: grid;
@@ -268,6 +350,8 @@
 	}
 	.step-head {
 		height: 40px;
+		/* a tall formula (fractions) may reach into the gap above the strips, never get clipped */
+		overflow: visible;
 	}
 	.step-title {
 		font-size: 12px;
@@ -282,5 +366,12 @@
 		color: var(--muted);
 		margin-top: 40px;
 		align-self: center;
+	}
+	.attention-view {
+		margin-bottom: 16px;
+	}
+	.steps-title {
+		font-size: 13px;
+		margin: 8px 0;
 	}
 </style>

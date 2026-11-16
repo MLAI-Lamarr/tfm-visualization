@@ -1,0 +1,15 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tfm_kumo_tabular"
+version = "0.1.0"
+description = "Trimmed Kumo Tabular inference path with hook points (modified from NVIDIA/structured-data-models)"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+dependencies = ["torch>=2.6"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["tfm_kumo_tabular"]

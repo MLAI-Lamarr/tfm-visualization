@@ -6,6 +6,7 @@
 	// gets its own arrow. Each row's arrow starts after a label beside its sub-strip ("q", "k" or "v":
 	// row | k →). Only rows < keyCount are keys. With `around`, the arrows bundle above an
 	// obstacle (a matrix between the rows and the target) and drop down to the target past it.
+	// Every arrow lies over a halo of the page color, so it reads over colored strips too.
 	import { LAYOUT, lineHeight, linesHeight } from '#lib/layout.ts';
 	import type { RowLine } from '#lib/state/app.svelte.ts';
 
@@ -28,13 +29,18 @@
 		braces?: boolean;
 		/** route above an obstacle spanning x from..to, at height y */
 		around?: { from: number; to: number; y: number };
+		/** where in its row the query arrow starts (default: the Q sub-strip, 1/6) */
+		queryAt?: number;
+		/** label each arrow with its sub-strip's letter (off for plain vectors) */
+		letters?: boolean;
 	}
 
-	let { lines, keyCount, at, target, width, reach, tone, query, braces = true, around }: Props = $props();
+	let { lines, keyCount, at, target, width, reach, tone, query, braces = true, around, queryAt = 1 / 6, letters = true }: Props =
+		$props();
 
 	const BRACE = 7;
 	/** room for the "q" / "k" / "v" label at the start of an arrow: row | k → */
-	const LABEL = 9;
+	const label = $derived(letters ? 9 : 2);
 	/** the sub-strip a key arrow starts from: K for the scores, V for the value arrows */
 	const letter = $derived(tone === 'key' ? 'k' : 'v');
 
@@ -62,10 +68,10 @@
 			const h = lineHeight(line);
 			// the Q sub-strip's center is at 1/6 of the row
 			if (line.kind === 'row' && line.row === query) {
-				queryArrow = { d: curve(-reach + LABEL, y + h / 6), y: y + h / 6 };
+				queryArrow = { d: curve(-reach + label, y + h * queryAt), y: y + h * queryAt };
 			}
 			if (line.kind === 'row' && line.row < keyCount) {
-				arrows.push(curve(-reach + LABEL, y + h * at));
+				arrows.push(curve(-reach + label, y + h * at));
 				starts.push(y + h * at);
 			}
 			if (line.kind === 'gap' && line.side === 'train' && !line.expanded) {
@@ -86,11 +92,14 @@
 </script>
 
 <svg class={tone} {width} height={Math.max(linesHeight(lines), LAYOUT.row)} aria-hidden="true">
+	<!-- every halo first, so no halo hides another arrow -->
+	{#each shapes.arrows as d}<path class="under" {d} />{/each}
+	{#if shapes.queryArrow}<path class="under query-under" d={shapes.queryArrow.d} />{/if}
 	{#each shapes.arrows as d}
 		<path class="arrow" {d} />
 	{/each}
 	<!-- each in line with its arrow, which starts right after it -->
-	{#each shapes.starts as y}
+	{#each letters ? shapes.starts : [] as y}
 		<text class="letter" x={-reach + 1} {y} dominant-baseline="central">{letter}</text>
 	{/each}
 	{#if braces}
@@ -102,7 +111,7 @@
 	{#if shapes.queryArrow}
 		<path class="query" d={shapes.queryArrow.d} />
 		<!-- in line with the arrow, which starts right after it -->
-		<text class="q" x={-reach + 1} y={shapes.queryArrow.y} dominant-baseline="central">q</text>
+		{#if letters}<text class="q" x={-reach + 1} y={shapes.queryArrow.y} dominant-baseline="central">q</text>{/if}
 	{/if}
 	{#if shapes.arrows.length || shapes.queryArrow}
 		<path class="head" d="M {width - 7} {target - 3} L {width - 1} {target} L {width - 7} {target + 3} z" />
@@ -124,16 +133,28 @@
 	.arrow {
 		fill: none;
 		stroke: var(--tone);
-		stroke-width: 1px;
-		opacity: 0.55;
+		stroke-width: 1.5px;
+		opacity: 0.9;
 	}
 	.head {
 		fill: var(--tone);
+		stroke: var(--bg);
+		stroke-width: 1px;
 	}
+	.under {
+		fill: none;
+		stroke: var(--bg);
+		stroke-width: 4px;
+		stroke-linecap: round;
+	}
+	.query-under {
+		stroke-width: 5.5px;
+	}
+
 	.query {
 		fill: none;
 		stroke: var(--series-2);
-		stroke-width: 1.5px;
+		stroke-width: 2.5px;
 	}
 	text.q {
 		fill: var(--series-2);

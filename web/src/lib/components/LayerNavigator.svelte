@@ -10,6 +10,7 @@
 	import { theme } from '#lib/viz/theme.svelte.ts';
 	import { TRAIN_ROW_NOTE } from '#lib/renderers/props.ts';
 	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
+	import { lensWords, logitLens } from '#lib/structure.ts';
 
 	let { app }: { app: App } = $props();
 
@@ -21,12 +22,14 @@
 	const label = $derived(app.labels[row]);
 	const train = $derived(row < app.result!.trainSize);
 
+	const lens = $derived(logitLens(structure));
+	const words = $derived(lensWords(structure));
 	const columns = $derived([
-		...Array.from({ length: structure.layers.count }, (_, l) => ({
+		...Array.from({ length: lens?.count ?? 0 }, (_, l) => ({
 			layer: l as number | null,
 			name: `L${nr(l)}`,
-			probs: outputs[fill(structure.layers.probs, l)],
-			accuracy: at(outputs[fill(structure.layers.accuracy, l)], 0)
+			probs: outputs[fill(lens!.lens.probs, l)],
+			accuracy: at(outputs[fill(lens!.lens.accuracy, l)], 0)
 		})),
 		{ layer: null, name: 'Out', probs: outputs[structure.final.probs], accuracy: at(outputs[structure.final.accuracy], 0) }
 	]);
@@ -56,8 +59,11 @@
 		<strong>Logit lens</strong>
 		<span>
 			{rowLabel[0].toUpperCase() + rowLabel.slice(1)}{label >= 0 ? ` (true class: ${classes[label]})` : ''}:
-			{train ? 'its label is part of the input, so the probes make no prediction for it. Pin a test row to see one.'
-				: "what each layer's probe predicts."} Click a column to show that layer.
+			{train ? `its label is part of the input, so the decoders make no prediction for it. Pin a test row to see one.`
+				: `what each layer's ${words.noun} predicts.`} Click a column to show that layer.
+			{#if structure.logit_lens?.source === 'final_head'}
+				<span data-testid="lens-source">Each lens is {words.what('l')}.</span>
+			{/if}
 		</span>
 	</div>
 	<div class="row">
@@ -65,11 +71,11 @@
 			{#each columns as column}
 				<button
 					class="column"
-					class:selected={column.layer === app.layer}
+					class:selected={!!lens && column.layer === app.layerOf(lens.section)}
 					class:final={column.layer === null}
 					disabled={column.layer === null}
 					aria-label={column.layer === null ? 'Final prediction' : `Layer ${nr(column.layer)}`}
-					onclick={() => column.layer !== null && (app.layer = column.layer)}
+					onclick={() => column.layer !== null && lens && app.setLayer(lens.section, column.layer)}
 					onpointermove={(e) => tooltip.show(e, describe(column))}
 					onpointerleave={() => tooltip.hide()}
 				>
@@ -90,7 +96,7 @@
 		</div>
 	</div>
 	<ClassLegend names={classes} />
-	<div class="note">Bottom row: probe accuracy on the labelled test rows.</div>
+	<div class="note">Bottom row: {words.noun} accuracy on the labelled test rows.</div>
 </div>
 
 <style>

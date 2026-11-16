@@ -1,0 +1,58 @@
+tfm_kumo_tabular
+================
+
+This package is a trimmed copy of the inference path of NVIDIA Kumo Tabular (classifier).
+
+Modified from NVIDIA/structured-data-models, commit 30564cd83796bdb66494cbb5a5b6edd2fd2b3bad,
+https://github.com/NVIDIA/structured-data-models (sdm/models/kumo/tabular, sdm/nn,
+sdm/models/tabfm/cell_embedding.py, sdm/processing). Licensed under the Apache License,
+Version 2.0 (see LICENSE).
+
+  Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+  sdm/models/tabfm/cell_embedding.py: Copyright 2026 Google LLC (Apache License 2.0).
+
+Changes: reduced to classification on numerical features (no regression head, ECOC,
+categorical cells, KV cache, chunking, autocast kernels, grouped-query attention); attention
+computed by hand (q kᵀ / √d, softmax, context) to expose per-head maps and every step of the
+query/key transform (RoPE, per-head RMSNorm, log-length scaling, gate); RMSNorm written out;
+the train/test split and the number of valid columns given as tensors and applied as masks;
+every row is a query in every layer; broadcasts and RoPE positions computed from the data
+(not .expand() / arange of a shape) so the traced ONNX graph keeps its sizes dynamic; named
+nn.Identity hook points added; preprocessing
+(the default recipe's numerical path for ensemble member 0, without the random augmentations
+FlipSign / ShuffleColumns / ShuffleCategories) ported to a reference function and to an
+nn.Module that removes dropped columns with a gather instead of data-dependent slicing.
+
+The checkpoint is not part of this package. It is downloaded from
+https://huggingface.co/nvidia/Kumo-Tabular (revision v1.0.1), released under the OpenMDW
+License Agreement, version 1.1, Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES.
+
+sdm/nn/scaling.py (the source of LogScale / GatedLogScale) states that portions of it are
+derived from TabICLv2 (https://github.com/soda-inria/tabicl), BSD 3-Clause License:
+
+  Copyright (c) 2025, Soda team @ Inria
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are met:
+
+  1. Redistributions of source code must retain the above copyright notice, this
+     list of conditions and the following disclaimer.
+
+  2. Redistributions in binary form must reproduce the above copyright notice,
+     this list of conditions and the following disclaimer in the documentation
+     and/or other materials provided with the distribution.
+
+  3. Neither the name of the copyright holder nor the names of its
+     contributors may be used to endorse or promote products derived from
+     this software without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+  DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+  FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+  DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+  SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+  CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+  OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

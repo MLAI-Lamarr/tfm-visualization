@@ -5,6 +5,7 @@ description = "Layer-wise visualization of tabular foundation models (ONNX expor
 requires-python = ">=3.12"
 dependencies = [
     "tfm_tabpfn_v1",
+    "tfm_kumo_tabular",
     "torch>=2.6",
     "onnx>=1.17",
     "onnxruntime>=1.20",
@@ -18,6 +19,10 @@ dev = [
     "matplotlib>=3.11.2",
     "pytest>=8",
 ]
+# upstream code for the reference fixtures only (scripts/make_reference_*.py); never imported by tfm_viz or models/
+reference = [
+    "structured-data-models @ git+https://github.com/NVIDIA/structured-data-models@30564cd83796bdb66494cbb5a5b6edd2fd2b3bad",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -26,11 +31,15 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["tfm_viz"]
 
+[tool.uv]
+default-groups = ["dev", "reference"]
+
 [tool.uv.workspace]
 members = ["models/*"]
 
 [tool.uv.sources]
 tfm_tabpfn_v1 = { workspace = true }
+tfm_kumo_tabular = { workspace = true }
 torch = { index = "pytorch-cpu" }
 
 [[tool.uv.index]]
