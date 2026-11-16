@@ -6,6 +6,7 @@
 	// gets its own arrow. Each row's arrow starts after a label beside its sub-strip ("q", "k" or "v":
 	// row | k →). Only rows < keyCount are keys. With `around`, the arrows bundle above an
 	// obstacle (a matrix between the rows and the target) and drop down to the target past it.
+	// Every arrow lies over a halo of the page color, so it reads over colored strips too.
 	import { LAYOUT, lineHeight, linesHeight } from '#lib/layout.ts';
 	import type { RowLine } from '#lib/state/app.svelte.ts';
 
@@ -32,11 +33,9 @@
 		queryAt?: number;
 		/** label each arrow with its sub-strip's letter (off for plain vectors) */
 		letters?: boolean;
-		/** arrows that cross colored strips: thicker, each over a halo of the background */
-		halo?: boolean;
 	}
 
-	let { lines, keyCount, at, target, width, reach, tone, query, braces = true, around, queryAt = 1 / 6, letters = true, halo = false }: Props =
+	let { lines, keyCount, at, target, width, reach, tone, query, braces = true, around, queryAt = 1 / 6, letters = true }: Props =
 		$props();
 
 	const BRACE = 7;
@@ -92,12 +91,10 @@
 	});
 </script>
 
-<svg class={tone} class:halo {width} height={Math.max(linesHeight(lines), LAYOUT.row)} aria-hidden="true">
+<svg class={tone} {width} height={Math.max(linesHeight(lines), LAYOUT.row)} aria-hidden="true">
 	<!-- every halo first, so no halo hides another arrow -->
-	{#if halo}
-		{#each shapes.arrows as d}<path class="under" {d} />{/each}
-		{#if shapes.queryArrow}<path class="under query-under" d={shapes.queryArrow.d} />{/if}
-	{/if}
+	{#each shapes.arrows as d}<path class="under" {d} />{/each}
+	{#if shapes.queryArrow}<path class="under query-under" d={shapes.queryArrow.d} />{/if}
 	{#each shapes.arrows as d}
 		<path class="arrow" {d} />
 	{/each}
@@ -136,11 +133,13 @@
 	.arrow {
 		fill: none;
 		stroke: var(--tone);
-		stroke-width: 1px;
-		opacity: 0.55;
+		stroke-width: 1.5px;
+		opacity: 0.9;
 	}
 	.head {
 		fill: var(--tone);
+		stroke: var(--bg);
+		stroke-width: 1px;
 	}
 	.under {
 		fill: none;
@@ -151,21 +150,11 @@
 	.query-under {
 		stroke-width: 5.5px;
 	}
-	.halo .arrow {
-		stroke-width: 1.5px;
-		opacity: 0.9;
-	}
-	.halo .query {
-		stroke-width: 2.5px;
-	}
-	.halo .head {
-		stroke: var(--bg);
-		stroke-width: 1px;
-	}
+
 	.query {
 		fill: none;
 		stroke: var(--series-2);
-		stroke-width: 1.5px;
+		stroke-width: 2.5px;
 	}
 	text.q {
 		fill: var(--series-2);

@@ -98,6 +98,7 @@
 			{/if}
 		{:else if stage.kind === 'attention_probs'}
 			<svg class="link" width={gutter} {height} aria-hidden="true">
+				<path class="under" d="M {-COLUMN_GAP} {target} L {gutter - 1} {target}" />
 				<path d="M {-COLUMN_GAP} {target} L {gutter - 1} {target}" />
 				<path class="head" d="M {gutter - 7} {target - 3} L {gutter - 1} {target} L {gutter - 7} {target + 3} z" />
 				<text x={(gutter - COLUMN_GAP) / 2} y={target + 11}>softmax</text>
@@ -165,7 +166,11 @@
 	.link path {
 		fill: none;
 		stroke: var(--series-1);
-		stroke-width: 1.5px;
+		stroke-width: 2.5px;
+	}
+	.link path.under {
+		stroke: var(--bg);
+		stroke-width: 5.5px;
 	}
 	.link .head {
 		fill: var(--series-1);
