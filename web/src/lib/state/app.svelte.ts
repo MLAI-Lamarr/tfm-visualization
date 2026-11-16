@@ -17,7 +17,7 @@ import {
 	type StoredImport
 } from '#lib/datasets/store.ts';
 import { Engine } from '#lib/engine/engine.ts';
-import { buildFeeds } from '#lib/feeds.ts';
+import { buildFeeds, type InputValues } from '#lib/feeds.ts';
 import type { RowTarget } from '#lib/rowview.ts';
 import { clampTrainSize, minTrainSize } from '#lib/split.ts';
 import type { Selection } from '#lib/renderers/views.ts';
@@ -36,6 +36,10 @@ export interface RunResult {
 	ms: number;
 	trainSize: number;
 	rows: number;
+	/** the input it was run on (the table may have changed since, in manual mode) */
+	input: InputValues;
+	/** the dataset that input was drawn from */
+	dataset: Dataset;
 }
 
 /** A line of the collapsed row list: a row, the train/test border, or the collapsed (or expanded) rest of one side */
@@ -73,6 +77,8 @@ export class App {
 	importing = $state.raw<ImportRequest | null>(null);
 	/** the formula creator; null = closed */
 	creating = $state.raw<CreateRequest | null>(null);
+	/** the plot dialog (dataset and decision regions) is open */
+	plotting = $state(false);
 
 	sample = $state(0);
 	trainSize = $state(0);
@@ -309,6 +315,7 @@ export class App {
 		this.manifest = manifest;
 		this.result = null;
 		this.resultVersion = -1;
+		this.engine?.cancelBackground();
 		this.layers = {};
 		this.heads = {};
 		this.cell = 0;
@@ -436,13 +443,29 @@ export class App {
 			const result = await engine.run(buildFeeds(manifest, input));
 			if (!result) return; // superseded by a newer run
 			if (manifest !== this.manifest) return; // the model was switched meanwhile
-			this.result = { ...result, trainSize: input.trainSize, rows: input.features.length };
+			this.result = { ...result, trainSize: input.trainSize, rows: input.features.length, input, dataset };
 			this.resultVersion = version;
 			this.status = 'ready';
 		} catch (err) {
 			// a switch releases the session a run may still be using: that run's error is not news
 			if (manifest === this.manifest) this.fail(err);
 		}
+	}
+
+	/**
+	 * Run `input` for the outputs `fetches` only, after any main run (the plot's decision regions).
+	 * Null when superseded by a newer background run or overtaken by a model switch.
+	 */
+	async runBackground(input: InputValues, fetches: string[]): Promise<Tensors | null> {
+		const { engine, manifest } = this;
+		if (!engine || !manifest || this.status === 'loading') return null;
+		const result = await engine.runBackground(buildFeeds(manifest, input), fetches);
+		return result && manifest === this.manifest ? result.outputs : null;
+	}
+
+	/** Drop the waiting background run */
+	cancelBackground() {
+		this.engine?.cancelBackground();
 	}
 
 	private fail(err: unknown) {

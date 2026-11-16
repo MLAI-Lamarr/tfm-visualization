@@ -3,6 +3,7 @@
 	import FormulaDialog from '#lib/components/FormulaDialog.svelte';
 	import ImportDialog from '#lib/components/ImportDialog.svelte';
 	import LayerNavigator from '#lib/components/LayerNavigator.svelte';
+	import PlotDialog from '#lib/components/PlotDialog.svelte';
 	import RunBar from '#lib/components/RunBar.svelte';
 	import SampleControls from '#lib/components/SampleControls.svelte';
 	import { layoutStyle } from '#lib/layout.ts';
@@ -52,6 +53,7 @@
 </main>
 <ImportDialog {app} />
 <FormulaDialog {app} />
+<PlotDialog {app} />
 <Tooltip />
 
 <style>

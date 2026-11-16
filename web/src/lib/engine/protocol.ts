@@ -2,7 +2,7 @@ import type { Tensors } from '#lib/types.ts';
 
 export type Request =
 	| { type: 'load'; id: number; baseUrl: string; chunks: string[]; model: string; hash: string; wasmPaths: string }
-	| { type: 'run'; id: number; feeds: Tensors };
+	| { type: 'run'; id: number; feeds: Tensors; fetches?: string[] };
 
 export type Response =
 	| { type: 'progress'; id: number; loaded: number; total: number }

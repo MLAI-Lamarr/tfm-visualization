@@ -8,5 +8,4 @@
 5. Add kumo as new dataset
 
 Add Regression (first select regression, then dropdown menu of all regression models then datasets)
-better visualization of encoding/compression for kumo -> squares -> also display cls (4 vectors)
 full taxonomie like hendrik

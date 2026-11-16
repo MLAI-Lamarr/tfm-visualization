@@ -235,6 +235,22 @@ def test_graph_accuracy_ignores_unknown_labels(graph):
     np.testing.assert_allclose(out_unknown["final_accuracy"].numpy(), [(pred == y).mean()], atol=1e-6)
 
 
+def test_graph_test_rows_in_chunks(graph):
+    """The web app's decision regions run grid points as test rows in chunks next to the train
+    rows: every probability (final and per probe) is the same as with all test rows at once."""
+    x, y, t, k, w = graph_inputs("wine_nan")
+    t = int(t)
+    probs = [n for n in OUTPUT_NAMES if n == "final_probs" or n.endswith("_probe_probs")]
+    with torch.no_grad():
+        whole = dict(zip(OUTPUT_NAMES, graph(x, y, torch.tensor(t), k, w)))
+        middle = t + (x.shape[0] - t) // 2
+        for rows in (slice(t, middle), slice(middle, None)):
+            keep = torch.cat([torch.arange(t), torch.arange(x.shape[0])[rows]])
+            part = dict(zip(OUTPUT_NAMES, graph(x[keep], y[keep], torch.tensor(t), k, w)))
+            for name in probs:
+                np.testing.assert_allclose(part[name][t:].numpy(), whole[name][rows].numpy(), atol=1e-5, err_msg=name)
+
+
 @pytest.fixture(scope="module")
 def onnx_session(tmp_path_factory):
     return onnx_parity.onnx_session(tabpfn_v1.build(), tmp_path_factory.mktemp("onnx"))
