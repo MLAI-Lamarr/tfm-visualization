@@ -1,6 +1,6 @@
 <script lang="ts">
-	// The forward pass left to right: the input table, then one header group per section of
-	// the manifest's structure. Every column stacks the same lines (lib/layout.ts), and bands behind the columns
+	// The forward pass left to right: the input table, then the manifest's structure sections,
+	// grouped under one bar per module (Input / Compression / ICL / Output; hover: what it does here). Every column stacks the same lines (lib/layout.ts), and bands behind the columns
 	// carry each row across the flow; the hovered and pinned rows are highlighted. A click on a row's
 	// band where nothing else takes it (between columns, in the table) pins the row, one on a
 	// gap's band shows or hides its rows (like its button in the table); hovering a band highlights its row.
@@ -11,6 +11,8 @@
 	import InputTable from './InputTable.svelte';
 	import RowDialog from './RowDialog.svelte';
 	import StageDialog from './StageDialog.svelte';
+	import { MODULE_TITLE, moduleGroups } from '#lib/view.ts';
+	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
 
 	let { app }: { app: App } = $props();
 
@@ -76,9 +78,22 @@
 			<InputTable {app} />
 		</div>
 		{#if app.result}
-			<div class="sections">
-				{#each app.manifest!.structure.sections as section (section.id)}
-					<FlowSection {app} {section} />
+			<div class="modules">
+				{#each moduleGroups(app.manifest!.structure.sections) as group (group.module)}
+					{@const description = app.manifest!.structure.modules[group.module]?.description ?? ''}
+					<div class="module" data-module={group.module}
+						style:--module-color="var(--module-{group.module})" style:--module-bg="var(--module-{group.module}-bg)">
+						<div class="module-bar" role="note" aria-label="{MODULE_TITLE[group.module]}: {description}"
+							onpointermove={(e) => tooltip.show(e, [MODULE_TITLE[group.module], description])}
+							onpointerleave={() => tooltip.hide()}>
+							<span>{MODULE_TITLE[group.module]}</span>
+						</div>
+						<div class="sections">
+							{#each group.sections as section (section.id)}
+								<FlowSection {app} {section} />
+							{/each}
+						</div>
+					</div>
 				{/each}
 			</div>
 		{/if}
@@ -101,9 +116,37 @@
 	.flow > :not(.bands) {
 		position: relative;
 	}
+	.modules {
+		display: flex;
+		gap: 28px;
+	}
 	.sections {
 		display: flex;
 		gap: 16px;
+	}
+	/* over the module's sections: its title on a pastel tab in the module's color, above a line in
+	   that color, then some air */
+	.module-bar {
+		box-sizing: border-box;
+		height: var(--module-h);
+		padding-bottom: 8px;
+		display: flex;
+		align-items: flex-end;
+		cursor: default;
+	}
+	.module-bar span {
+		width: 100%;
+		padding: 5px 8px 4px;
+		border-radius: 6px 6px 0 0;
+		border-bottom: 2px solid var(--module-color);
+		background: var(--module-bg);
+		font-size: 14px;
+		font-weight: 600;
+		line-height: 1;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--module-color);
+		white-space: nowrap;
 	}
 	.flow.stale .sections {
 		opacity: 0.45;
@@ -139,7 +182,10 @@
 		background: var(--band-pin);
 	}
 	.section-title {
-		height: calc(var(--section-h) + var(--part-h) + var(--arc-h));
+		/* no module bar over the data: its title lines up with the section titles */
+		box-sizing: border-box;
+		height: calc(var(--module-h) + var(--section-h) + var(--part-h) + var(--arc-h));
+		padding-top: var(--module-h);
 		display: flex;
 		align-items: flex-start;
 	}

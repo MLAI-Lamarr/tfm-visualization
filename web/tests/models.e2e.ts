@@ -29,6 +29,10 @@ test('switches models, keeping the input, and pages each section on its own', as
 	await expect(page.getByRole('button', { name: 'Pin row 54' })).toHaveClass(/pinned/);
 	// preprocessing, cell embedding, encoder, row embedding, ICL, prediction
 	await expect(page.locator('[data-section]')).toHaveCount(6);
+	await expect(page.locator('[data-module] .module-bar'))
+		.toHaveText(['Input Module', 'Compression Module', 'ICL Module', 'Output Module']);
+	await expect(page.locator('[data-module="compression"] [data-section]')).toHaveCount(2); // encoder, row embedding
+	await expect(section(page, 'encoder').locator('h2')).toHaveText('Compression layer 1');
 
 	// one pager per per-layer section
 	const encoder = section(page, 'encoder');

@@ -2,7 +2,7 @@
  * Shapes of the files scripts/publish_web.py writes to static/data/. The manifest's `structure`
  * says what the graph computes (see tfm_viz/structure.py); how it is shown is decided here, in
  * renderers/index.ts (kind -> renderer) and view.ts (section role -> presentation).
- * tests/test_structure.py checks that Kind, Slot, SectionRole and InputBinding match the Python side.
+ * tests/test_structure.py checks that Kind, Slot, SectionRole, Module, LensSource and InputBinding match the Python side.
  */
 
 /** What an output tensor is (shape kinds) or how it was computed (operation kinds) */
@@ -34,6 +34,8 @@ export type Kind =
 export type Slot = 'from' | 'query' | 'key' | 'scores' | 'probs' | 'value' | 'x' | 'sublayer' | 'to_points' | 'from_points';
 /** What a section of the forward pass does */
 export type SectionRole = 'preprocessing' | 'embedding' | 'layer' | 'prediction';
+/** The module a section belongs to, in forward-pass order (compression is optional) */
+export type Module = 'input' | 'compression' | 'icl' | 'output';
 /** Where a logit lens' per-layer readouts come from */
 export type LensSource = 'trained' | 'final_head';
 /** What a graph input means, i.e. how the UI fills it */
@@ -59,6 +61,7 @@ export interface Section {
 	id: string;
 	title: string;
 	role: SectionRole;
+	module: Module;
 	per_layer: boolean;
 	stages: Stage[];
 	/** per-layer sections: their layer count and the heads of their per-head stages */
@@ -83,6 +86,8 @@ export interface Structure {
 	/** models with one token per feature group: the outputs (batch, cells, group) original feature
 	 * index of each cell's members (-1 = unused cell) and (batch,) the number of valid cells */
 	cells?: { section: string; features: string; count: string };
+	/** what each module the sections use does in this model */
+	modules: Partial<Record<Module, { description: string }>>;
 	sections: Section[];
 }
 

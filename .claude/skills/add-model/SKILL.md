@@ -33,14 +33,15 @@ Explore the upstream code (clone it into the scratchpad), then ask one question 
 1. **Checkpoint**: which size / variant (the browser downloads the whole ONNX file: ~100 MB works, ~250 MB is heavy, ~850 MB is out); classifier only (the app is classification only).
 2. **Upstream reference**: a pinned commit or release in the `reference` dependency group of the root `pyproject.toml`. Check that a PyPI release really contains the code you read (`diff` the wheel against the repo): Kumo's 0.2.1 had an older recipe, so it is pinned to a git commit.
 3. **Depth per block**: what each block's tensors look like (per row? per cell / feature group? per token of a row? learned points?). Show everything, outputs only, or a black box. Kumo: everything, built as generic kinds for later models.
-4. **Navigation**: one layer pager per per-layer section (`layers.count`); which selections the new axes need (cell pager, token pager, head pager) and whether a table click selects them.
-5. **Norm placement**: post-norm → `add_norm` (+ `add_norm_breakdown()`, needs mean/std/normalized outputs); pre-norm → `residual_add`, the pre-norms are breakdown steps.
-6. **Q/K shown**: the projection or what enters q·kᵀ (after RoPE, QK-norm, temperature, gate)? Kumo: the final q̃/k̃, every step a breakdown output.
-7. **Probes / logit lens**: trained probes (only v1 has them), the model's own head applied per layer (`final_head`, label it honestly and note a TODO), or none (the frontend hides the lens without `logit_lens`).
-8. **Preprocessing in the graph**: which ensemble member, which random augmentations are left out; float32 in the graph (check the drift against upstream's float64).
-9. **Output budget**: per-run outputs live in the browser (v1 ~20 MB, Kumo 48–131 MB). Measure (`scripts/output_size.py`) and agree on the cap (`limits.max_features`) and which intermediates to drop.
-10. **Model picker**: already there (`?model=`); the registry order decides the default.
-11. **Paper check**: what the reference is (a paper, or a blog post + figure) and the deliverable (`docs/<model>_paper_check.md`).
+4. **Modules**: which sections form the Input / Compression (optional: a separate block before the ICL layers turning a row's cells into one vector) / ICL / Output modules, and each module's one-sentence description for this model. Per-layer sections are titled "<module name> layer" (validated).
+5. **Navigation**: one layer pager per per-layer section (`layers.count`); which selections the new axes need (cell pager, token pager, head pager) and whether a table click selects them.
+6. **Norm placement**: post-norm → `add_norm` (+ `add_norm_breakdown()`, needs mean/std/normalized outputs); pre-norm → `residual_add`, the pre-norms are breakdown steps.
+7. **Q/K shown**: the projection or what enters q·kᵀ (after RoPE, QK-norm, temperature, gate)? Kumo: the final q̃/k̃, every step a breakdown output.
+8. **Probes / logit lens**: trained probes (only v1 has them), the model's own head applied per layer (`final_head`, label it honestly and note a TODO), or none (the frontend hides the lens without `logit_lens`).
+9. **Preprocessing in the graph**: which ensemble member, which random augmentations are left out; float32 in the graph (check the drift against upstream's float64).
+10. **Output budget**: per-run outputs live in the browser (v1 ~20 MB, Kumo 48–131 MB). Measure (`scripts/output_size.py`) and agree on the cap (`limits.max_features`) and which intermediates to drop.
+11. **Model picker**: already there (`?model=`); the registry order decides the default.
+12. **Paper check**: what the reference is (a paper, or a blog post + figure) and the deliverable (`docs/<model>_paper_check.md`).
 
 Record the decisions in the project memory (a `<model>-plan` file) before starting.
 
@@ -65,7 +66,7 @@ Writes `models/<name>/` (pyproject, NOTICE / LICENSE placeholders, `tfm_<name>/{
 
 - **Outputs as a table** (`HOOKS`: `Hook(name, module path, axes, permute, reshape)` from `tfm_viz/exporters/base.py`), so names, layouts (rows first for per-row tensors, `(batch, heads, rows, dim)` per head) and `dynamic_axes_from(axes, DYNAMIC)` come from one place. Output names: `preprocess_*`, `embedding_*`, `<stack>_{e}_*` for extra layer stacks (Kumo: `encoder_{e}_*`), `layer_{l}_*`, `layer_{l}_probe_{logits,probs,pred,accuracy}`, `final_*`. Readouts: `readouts(outputs, [*probes, "final"], …)` with upstream's temperature.
 - **Measure, then curate**: `uv run python scripts/output_size.py --model <name> --rows 100 --features <cap>`. Drop MLP hidden layers, sides of the computation that aren't rows, duplicated tensors; keep what a flow column, dialog or breakdown names. Exporting every Kumo hook was 385 MB per run.
-- **Structure spec** (schema: `tfm_viz/structure.py` docstring): sections in forward-pass order with `role`; per-layer sections carry `layers: {count, heads}`; token sections `tokens: {readout}`; `logit_lens: {section, source, probs, accuracy}`; `cells: {section, features, count}` for models with one token per feature group. Use `attention_stages(prefix, q=…, k=…, breakdowns=…)` for an attention over rows, `add_norm_breakdown()` for post-norm, `residual_add` for pre-norm. Pick the kind by what the tensor *is*:
+- **Structure spec** (schema: `tfm_viz/structure.py` docstring): sections in forward-pass order with `role` and `module` (plus the top-level `modules` descriptions); per-layer sections carry `layers: {count, heads}`; token sections `tokens: {readout}`; `logit_lens: {section, source, probs, accuracy}`; `cells: {section, features, count}` for models with one token per feature group. Use `attention_stages(prefix, q=…, k=…, breakdowns=…)` for an attention over rows, `add_norm_breakdown()` for post-norm, `residual_add` for pre-norm. Pick the kind by what the tensor *is*:
   - per row: `row_vectors` (rows, batch, dim), `class_probs`, `feature_mask` (batch, features);
   - per head: `query` / `key` / `value`, `attention_scores` {query, key}, `attention_probs` {scores}, `attention_context` {probs, value}, `head_vectors`, `head_scalars` (batch, heads);
   - cells / tokens / learned points: `cell_vectors`, `cell_head_vectors`, `token_vectors`, `token_head_vectors`, `token_attention`, `point_vectors`, `point_head_vectors`, `point_row_attention`, `row_point_attention`, `induced_attention` (rows × rows rollout through the points, an operation kind {to_points, from_points});

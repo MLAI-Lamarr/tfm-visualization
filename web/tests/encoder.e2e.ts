@@ -96,7 +96,7 @@ test('shows every cell side by side, selects cells and tokens and shows the enco
 	// the token attention dialog: the matrix, the pinned row's bars and its token × token matrix, then the steps
 	await stage(page, 'row_probs').locator('.title').click();
 	const dialog = page.locator('dialog[open]');
-	await expect(dialog.locator('h2')).toHaveText('Encoder layer 4 · Token attention');
+	await expect(dialog.locator('h2')).toHaveText('Compression layer 4 · Token attention');
 	await expect(dialog).toContainText('every query token (rows) over every token (columns)');
 	await expect(dialog).toContainText('How it is computed');
 	await expect(dialog.locator('[data-step="q_gate"]')).toBeVisible();
@@ -104,7 +104,7 @@ test('shows every cell side by side, selects cells and tokens and shows the enco
 
 	// the column attention: the two induced maps fold into it, with a cell pager
 	await stage(page, 'col_attention').locator('.title').click();
-	await expect(dialog.locator('h2')).toHaveText('Encoder layer 4 · Column attention');
+	await expect(dialog.locator('h2')).toHaveText('Compression layer 4 · Column attention');
 	await expect(dialog.getByTestId('folded').locator('[data-step]')).toHaveCount(2); // inducing, col_probs (the matrix itself stands above)
 	await expect(dialog).toContainText('mean over heads');
 	await dialog.getByRole('button', { name: 'Previous cell' }).click();
@@ -121,7 +121,7 @@ test('shows every cell side by side, selects cells and tokens and shows the enco
 	// a click on a cell's strip selects that cell and opens the row dialog
 	await stage(page, 'cells_in').locator('[data-sub="1"] canvas').first().click({ position: { x: 4, y: 4 } });
 	const rowDialog = page.getByTestId('row-dialog');
-	await expect(rowDialog.locator('h2')).toHaveText('Encoder layer 4 · Cells');
+	await expect(rowDialog.locator('h2')).toHaveText('Compression layer 4 · Cells');
 	await page.keyboard.press('Escape');
 	await expect(cell).toContainText('Cell 2');
 	expect(errors).toEqual([]);

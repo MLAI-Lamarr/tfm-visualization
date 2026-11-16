@@ -284,6 +284,20 @@ def test_graph_ignores_test_labels(graph):
     assert np.isnan(unknown["final_accuracy"]).all()
 
 
+def test_graph_test_rows_in_chunks(graph):
+    """The web app's decision regions run grid points as test rows in chunks next to the train
+    rows: every probability (final and per lens) is the same as with all test rows at once."""
+    inputs = graph_inputs("wine_nan")
+    t, n = int(inputs["train_size"]), inputs["x"].shape[0]
+    whole = run_graph(graph, inputs)
+    middle = t + (n - t) // 2
+    for rows in (slice(t, middle), slice(middle, None)):
+        keep = torch.cat([torch.arange(t), torch.arange(n)[rows]])
+        part = run_graph(graph, {**inputs, "x": inputs["x"][keep], "y": inputs["y"][keep]})
+        for name in (n for n in OUTPUT_NAMES if n == "final_probs" or n.endswith("_probe_probs")):
+            close(part[name][t:], whole[name][rows], atol=1e-5)
+
+
 def test_graph_cell_features(graph):
     """Each cell's original features: groups c, c+1, c+3 (circular) over the kept features."""
     out = run_graph(graph, graph_inputs("wine_nan"))

@@ -244,11 +244,18 @@ def structure() -> dict:
         "final": {"probs": "final_probs", "pred": "final_pred", "accuracy": "final_accuracy"},
         # "logit_lens": {"section": "layer", "source": "trained" or "final_head",
         #                "probs": "layer_{layer}_probe_probs", "accuracy": "layer_{layer}_probe_accuracy"},
+        # modules (MODULES): input -> compression (optional: a block that turns a row's cells into one
+        # vector before the ICL layers) -> icl -> output; per-layer sections are titled "<name> layer"
+        "modules": {"input": {"description": "TODO"}, "icl": {"description": "TODO"},
+                    "output": {"description": "TODO"}},
         "sections": [
-            {"id": "layer", "title": "Layer", "role": "layer", "per_layer": True,
+            {"id": "embedding", "title": "Embedding", "role": "embedding", "module": "input", "per_layer": False,
+             "stages": [stage("embedding", "Embedding", "embedding", "row_vectors", "TODO",
+                              inputs={"from": SECTION_INPUT})]},  # TODO: preprocessing section before it
+            {"id": "layer", "title": "ICL layer", "role": "layer", "module": "icl", "per_layer": True,
              "layers": {"count": NUM_LAYERS, "heads": NUM_HEADS},
              "stages": [*attention_stages("layer_{layer}_attn")]},  # TODO: the rest of the layer
-            {"id": "final", "title": "Prediction", "role": "prediction", "per_layer": False, "stages": [
+            {"id": "final", "title": "Prediction", "role": "prediction", "module": "output", "per_layer": False, "stages": [
                 stage("final", "Prediction", "final_probs", "class_probs", "TODO", inputs={"from": SECTION_INPUT}),
             ]},
         ],

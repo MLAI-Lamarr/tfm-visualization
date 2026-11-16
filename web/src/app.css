@@ -20,6 +20,19 @@
 	--series-1: #2a78d6;
 	--series-2: #eb6834;
 	--series-3: #1baf7a;
+	/* the Lamarr Institute's colors (lamarr-institute.org theme), for the headline */
+	--lamarr-purple: #973283;
+	--lamarr-magenta: #b2266d;
+	--lamarr-blue: #039ee2;
+	/* module headers (Input / Compression / ICL / Output): text and line, pastel tab */
+	--module-input: #2d6a1a;
+	--module-input-bg: #d9ead3;
+	--module-compression: #2f63c0;
+	--module-compression-bg: #c9daf8;
+	--module-icl: #b3261e;
+	--module-icl-bg: #f4cccc;
+	--module-output: #8a6a00;
+	--module-output-bg: #fff2cc;
 	--mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 	color-scheme: light;
 }
@@ -46,6 +59,17 @@
 		--series-1: #3987e5;
 		--series-2: #d95926;
 		--series-3: #199e70;
+		--lamarr-purple: #c46bb5;
+		--lamarr-magenta: #e0559a;
+		--lamarr-blue: #59bdf7;
+		--module-input: #8fd48a;
+		--module-input-bg: #1f3320;
+		--module-compression: #8fb2f2;
+		--module-compression-bg: #1d2b47;
+		--module-icl: #f08c8c;
+		--module-icl-bg: #3d1f1f;
+		--module-output: #e6c35c;
+		--module-output-bg: #3a3118;
 		color-scheme: dark;
 	}
 }

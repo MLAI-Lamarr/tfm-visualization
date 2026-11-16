@@ -2,7 +2,8 @@
 	// Which input: the dataset preset (real datasets, synthetic ones with their label rule, then
 	// the CSV files imported and the datasets created in this browser) and its pre-drawn sample.
 	// Import CSV opens the import dialog, New dataset the formula creator; a dataset stored in the
-	// browser can be edited (in the dialog that made it) or removed.
+	// browser can be edited (in the dialog that made it) or removed. Plot opens the plot dialog
+	// (the rows and the model's decision regions over two features).
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { storedRef } from '#lib/datasets/spec.ts';
 	import type { DatasetGroup } from '#lib/types.ts';
@@ -61,6 +62,10 @@
 		<button onclick={remove}>Remove</button>
 	{/if}
 	<button onclick={() => app.resample()}>Resample</button>
+	<button onclick={() => (app.plotting = true)} disabled={dataset.feature_names.length < 2} data-testid="plot"
+		title={dataset.feature_names.length < 2 ? 'The plot needs at least two features' : 'The rows and the decision regions in a plot of two features'}>
+		Plot
+	</button>
 	<span class="muted" data-testid="sample">sample {app.sample + 1} / {dataset.samples.length}</span>
 </div>
 

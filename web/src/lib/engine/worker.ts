@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
-/** Runs the model's ONNX graph off the main thread: 'load' (again to switch models), then 'run' per input change. */
+/** Runs the model's ONNX graph off the main thread: 'load' (again to switch models), then 'run' per input change
+ * (optionally only some outputs). */
 import * as ort from 'onnxruntime-web/wasm';
 import type { Tensors } from '#lib/types.ts';
 import { fetchModel } from './chunks.ts';
@@ -38,7 +39,8 @@ self.onmessage = async ({ data: msg }: MessageEvent<Request>) => {
 			const feeds: Record<string, ort.Tensor> = {};
 			for (const [name, t] of Object.entries(msg.feeds)) feeds[name] = new ort.Tensor(t.type, t.data, t.dims);
 			const start = performance.now();
-			const results = await session.run(feeds);
+			// only the outputs asked for (all if none): the others are neither copied nor sent
+			const results = msg.fetches ? await session.run(feeds, msg.fetches) : await session.run(feeds);
 			const ms = performance.now() - start;
 			const outputs: Tensors = {};
 			const transfer: Transferable[] = [];
