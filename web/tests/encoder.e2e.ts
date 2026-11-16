@@ -81,9 +81,17 @@ test('shows every cell side by side, selects cells and tokens and shows the enco
 	for (let i = 0; i < 3; i++) await encoder(page).getByRole('button', { name: 'Next layer' }).click();
 	await expect(encoder(page).getByTestId('layer')).toHaveText('Layer 4 / 4');
 	await expect(stage(page, 'row_output').locator('[data-sub]')).toHaveCount(4);
-	await expect(stage(page, 'row_probs')).toContainText('readouts only');
+	// a cell is only a key there: the 4 × 8 matrix still stands, its key column framed, a note, no ribbon
+	await expect(tokenMatrix.locator('canvas')).toBeVisible();
+	await expect(tokenMatrix.getByTestId('token-matrix-note')).toContainText('Only CLS 1–4 are queries in this layer');
+	await expect(tokenMatrix.locator('.key-column')).toBeVisible();
+	await expect(tokenMatrix.locator('circle.query-dot')).toHaveCount(4);
+	await expect(tokenMatrix.locator('path.ribbon')).toHaveCount(0);
+	// a CLS token is a query: its row, its ribbon
 	await stage(page, 'row_output').getByRole('button', { name: 'Select CLS 4' }).click();
-	await expect(stage(page, 'row_probs').locator('canvas').first()).toBeVisible();
+	await expect(tokenMatrix.getByTestId('token-matrix-note')).toHaveCount(0);
+	await expect(tokenMatrix.locator('path.ribbon')).toHaveCount(1);
+	await expect(tokenMatrix.locator('circle.query-dot')).toHaveCount(1);
 
 	// the token attention dialog: the matrix, the pinned row's bars and its token × token matrix, then the steps
 	await stage(page, 'row_probs').locator('.title').click();

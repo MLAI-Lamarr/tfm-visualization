@@ -5,7 +5,10 @@
 	// column to the left: the selected query token's (along the top of the row) and every key
 	// token's (along its bottom), into the selected token's matrix row; a ribbon carries that row on
 	// to the selected token in the next column. A click on a matrix row selects that query token;
-	// hovering shows a cell's value. Enlarged: RowAttention
+	// hovering shows a cell's value. When the selected token is no query (the last encoder layer
+	// updates only the readout tokens, so a cell is only a key there), the matrix still stands: the
+	// query tokens' arrows run into it, the selected token's key column is framed and gets its own
+	// arrow from below, with a note; there is no ribbon (the token has no output). Enlarged: RowAttention
 	// (rows × tokens of the selected query, the pinned row's bars and matrix).
 	import { LAYOUT, linesHeight, rowLineCenter } from '#lib/layout.ts';
 	import { formatValue, robustMax } from '#lib/viz/domain.ts';
@@ -46,7 +49,10 @@
 	/** room above the matrix for its headline, below the column's title */
 	const HEADLINE = 20;
 	const top = $derived(Math.max(Math.min(center - size.height / 2, height - size.height), HEADLINE));
-	const target = $derived(top + (token + 0.5) * CELL);
+	/** the selected token is only a key here (the last encoder layer's queries are the readout tokens) */
+	const asKey = $derived(token >= queries);
+	/** the arrows enter at the selected query's row, or (as a key) at the matrix's middle */
+	const target = $derived(asKey ? top + size.height / 2 : top + (token + 0.5) * CELL);
 
 	/** sub-strip t's center in the tokens column to the left (x < 0: left of this column) */
 	const subX = (t: number) => -COLUMN_GAP - (tokens - 1 - t) * STEP - SUB.width / 2;
@@ -60,8 +66,20 @@
 		Array.from({ length: tokens }, (_, t) => `M ${subX(t)} ${center} L ${subX(t)} ${band.bottom}`).join(' ') +
 			` M ${subX(0)} ${band.bottom} ${into(band.bottom)}`
 	);
-	/** the query token rises to the row's top edge */
-	const queryPath = $derived(`M ${subX(token)} ${center} L ${subX(token)} ${band.top} ${into(band.top)}`);
+	/** the query token rises to the row's top edge; as a key, every query token does */
+	const queryTokens = $derived(asKey ? Array.from({ length: queries }, (_, q) => q) : [token]);
+	const queryPath = $derived(
+		queryTokens.map((q) => `M ${subX(q)} ${center} L ${subX(q)} ${band.top}`).join(' ') +
+			` M ${subX(Math.min(...queryTokens))} ${band.top} ${into(band.top)}`
+	);
+	/** as a key: the selected token drops below the matrix and rises into its key column */
+	const keyColumn = $derived(GUTTER + (token + 0.5) * CELL);
+	const below = $derived(top + size.height + 12);
+	const selectedKeyPath = $derived(
+		asKey
+			? `M ${subX(token)} ${center} L ${subX(token)} ${below} L ${keyColumn} ${below} L ${keyColumn} ${top + size.height + 2}`
+			: ''
+	);
 	/** the selected token's sub-strip in the next column, where the ribbon ends */
 	const end = $derived({ x: GUTTER + size.width + RIBBON + COLUMN_GAP + BAND_GAP + token * STEP, top: band.top, bottom: band.bottom });
 	/** the selected token's matrix row on to its sub-strip in the next column */
@@ -84,7 +102,7 @@
 
 {#if ctx.large}
 	<RowAttention {tensor} {stage} {ctx} />
-{:else if token >= queries}
+{:else if token >= tokens}
 	<Unavailable {stage} {ctx} />
 {:else}
 	<div class="flow" data-no-bands style:height="{height}px" style:width="{GUTTER + size.width + RIBBON}px"
@@ -99,19 +117,34 @@
 			<!-- halos of the background first: the arrows cross the colored token strips -->
 			<path class="under" d={keyPath} />
 			<path class="under query-under" d={queryPath} />
+			{#if asKey}<path class="under query-under" d={selectedKeyPath} />{/if}
 			<path class="keys" d={keyPath} />
 			<path class="query" d={queryPath} />
-			<circle class="query-dot" cx={subX(token)} cy={center} r="3.5" />
+			{#each queryTokens as q}<circle class="query-dot" cx={subX(q)} cy={center} r="3.5" />{/each}
 			<path class="head" d="M {GUTTER - 7} {target - 3} L {GUTTER - 1} {target} L {GUTTER - 7} {target + 3} z" />
-			<path class="ribbon" d={ribbon} fill="url(#{gradient})" />
-			<!-- where it lands: the token's sub-strip in the pinned row, framed over a halo -->
-			<rect class="landing-under" x={end.x - 1} y={end.top - 1} width={SUB.width + 2} height={end.bottom - end.top + 2} rx="2" />
-			<rect class="landing" x={end.x - 1} y={end.top - 1} width={SUB.width + 2} height={end.bottom - end.top + 2} rx="2" />
+			{#if asKey}
+				<path class="selected-key" d={selectedKeyPath} />
+				<circle class="key-dot" cx={subX(token)} cy={center} r="3.5" />
+				<path class="key-head" d="M {keyColumn - 4} {top + size.height + 9} L {keyColumn} {top + size.height + 2} L {keyColumn + 4} {top + size.height + 9} z" />
+			{:else}
+				<path class="ribbon" d={ribbon} fill="url(#{gradient})" />
+				<!-- where it lands: the token's sub-strip in the pinned row, framed over a halo -->
+				<rect class="landing-under" x={end.x - 1} y={end.top - 1} width={SUB.width + 2} height={end.bottom - end.top + 2} rx="2" />
+				<rect class="landing" x={end.x - 1} y={end.top - 1} width={SUB.width + 2} height={end.bottom - end.top + 2} rx="2" />
+			{/if}
 		</svg>
 		<div class="matrix" style:left="{GUTTER}px" style:top="{top}px">
 			<div class="headline">Token Attention · {rowName(focus, ctx).replace(/ \(.*/, '')}</div>
 			<Heatmap view={matrix} kind="sequential" {domain} width={size.width} height={size.height}
-				focus={[{ row: token }]} onpick={(q) => ctx.selectToken(q)} {label} {describe} />
+				focus={asKey ? [] : [{ row: token }]} onpick={(q) => ctx.selectToken(q)} {label} {describe} />
+			{#if asKey}
+				<!-- the selected token's key column -->
+				<div class="key-column" style:left="{token * CELL}px" style:width="{CELL}px" style:height="{size.height}px"></div>
+				<p class="note" style:top="{size.height + 16}px" style:width="{size.width}px" data-testid="token-matrix-note">
+					Only {ctx.tokenName(0).replace(/ \d+$/, '')} 1–{queries} are queries in this layer; {ctx.tokenName(token).replace(/ ·.*/, '')}
+					is a key here.
+				</p>
+			{/if}
 		</div>
 	</div>
 {/if}
@@ -157,6 +190,36 @@
 	}
 	.head {
 		fill: var(--series-1);
+	}
+	.selected-key {
+		fill: none;
+		stroke: var(--series-1);
+		stroke-width: 2.5px;
+		stroke-linejoin: round;
+	}
+	.key-dot {
+		fill: var(--series-1);
+		stroke: var(--bg);
+		stroke-width: 1.5px;
+	}
+	.key-head {
+		fill: var(--series-1);
+	}
+	.key-column {
+		position: absolute;
+		top: 0;
+		box-sizing: border-box;
+		border: 2px solid var(--series-1);
+		border-radius: 2px;
+		pointer-events: none;
+	}
+	.note {
+		position: absolute;
+		left: 0;
+		margin: 0;
+		font-size: 10px;
+		line-height: 1.3;
+		color: var(--muted);
 	}
 	/* the ribbon's edges carry it over the colored strips of the next column */
 	.ribbon {
