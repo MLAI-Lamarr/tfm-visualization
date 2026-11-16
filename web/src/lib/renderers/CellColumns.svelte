@@ -3,7 +3,9 @@
 	// then the cells): one narrow row-aligned sub-column each, the vector squeezed into its width
 	// (hover shows every dimension, the dialog the selected one wide). One color domain for the
 	// column; the readout tokens get their own when their scale differs clearly from the cells'.
-	// A click on a sub-column selects that cell or token, then opens the row dialog.
+	// A click on a sub-column selects that cell or token, then opens the row dialog. Token columns
+	// leave a gap on their left where the flow's row bands show (the matrices beside them cover
+	// the column gaps): a click there pins the row without a dialog (components/Flow.svelte).
 	import { nr } from '#lib/numbering.ts';
 	import type { MatrixView } from '#lib/tensor.ts';
 	import { formatValue, robustMax } from '#lib/viz/domain.ts';
@@ -47,6 +49,8 @@
 	const select = (i: number) => (tokens ? ctx.selectToken(i) : ctx.selectCell(i));
 </script>
 
+<div class="with-rail">
+{#if tokens}<div class="band-gap" data-testid="band-gap"></div>{/if}
 <div class="cells" style:width="{subWidth(count)}px" style:gap="{SUB.gap}px" data-testid="cell-columns">
 	{#each views as view, i (i)}
 		<div class="sub" class:selected={i === selected} data-sub={i}>
@@ -65,10 +69,16 @@
 		</div>
 	{/each}
 </div>
+</div>
 
 <style>
+	.with-rail,
 	.cells {
 		display: flex;
+	}
+	.band-gap {
+		flex: none;
+		width: 18px;
 	}
 	.sub {
 		position: relative;

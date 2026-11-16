@@ -56,6 +56,13 @@ test('shows every cell side by side, selects cells and tokens and shows the enco
 	const box = (await canvas.boundingBox())!;
 	await canvas.click({ position: { x: 20, y: box.height * (11.5 / 60) } }); // row 12
 	await expect(tokenMatrix).toContainText('Token Attention · Row 12');
+	// the row bands show left of a token column: a click there pins the row without opening the row dialog
+	const gap = (await stage(page, 'tokens').getByTestId('band-gap').boundingBox())!;
+	const row52 = (await page.locator('[data-band-row="51"]').boundingBox())!;
+	await page.mouse.click(gap.x + gap.width / 2, row52.y + row52.height / 2);
+	await expect(tokenMatrix).toContainText('Token Attention · Row 52');
+	await expect(page.locator('[data-band-row="51"]')).toHaveClass(/pinned/);
+	await expect(page.getByTestId('row-dialog')).toBeHidden();
 
 	// a click on a feature's header shows the cell that starts with it
 	await page.getByTitle('Show all 4 features').click();
