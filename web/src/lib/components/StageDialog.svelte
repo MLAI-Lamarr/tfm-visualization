@@ -4,6 +4,7 @@
 	// the rows listed in the flow. A Q / K / V column shows its three matrices side by side, and an
 	// attention's probabilities are followed by what the flow leaves out (context, attention
 	// output) over every row, rows aligned, with arrows at the pinned row.
+	import Tex from '#lib/viz/Tex.svelte';
 	import { nr } from '#lib/numbering.ts';
 	import { afterAttention, flowColumns } from '#lib/flow.ts';
 	import { headCount } from '#lib/structure.ts';
@@ -57,7 +58,7 @@
 					{section.title}{section.per_layer ? ` ${nr(layer)}` : ''} · {stage?.title ??
 						qkv!.map((s) => s.title).join(' / ')}
 				</h2>
-				{#if stage?.formula && !attention}<div class="formula">{stage.formula}</div>{/if}
+				{#if stage?.formula && !attention}<div class="formula"><Tex tex={stage.formula} /></div>{/if}
 			</div>
 			{#if perHead}
 				<div class="pager">
@@ -79,7 +80,7 @@
 					<div class="step" data-step={sub.id}>
 						<div class="step-head">
 							<div class="step-title">{sub.title}</div>
-							<div class="formula">{sub.formula}</div>
+							<div class="formula"><Tex tex={sub.formula} /></div>
 						</div>
 						<SubRenderer tensor={app.result.outputs[fill(sub.output, layer)]} stage={sub}
 							ctx={renderContext(app, true, QKV_SCALE, section)} />
@@ -105,7 +106,7 @@
 					{/if}
 					<div class="step-head" style:grid-column={2 * i + 1}>
 						<div class="step-title">{sub.title}</div>
-						<div class="formula">{sub.formula}</div>
+						<div class="formula"><Tex tex={sub.formula} /></div>
 					</div>
 					<div class="step" data-step={sub.id} style:grid-column={2 * i + 1}>
 						<SubRenderer tensor={app.result.outputs[fill(sub.output, layer)]} stage={sub}
@@ -144,7 +145,7 @@
 					<div class="step" data-step={sub.id}>
 						<div class="step-head">
 							<div class="step-title">{sub.title}</div>
-							<div class="formula">{sub.formula}</div>
+							<div class="formula"><Tex tex={sub.formula} /></div>
 						</div>
 						<SubRenderer tensor={app.result.outputs[fill(sub.output, layer)]} stage={sub}
 							ctx={renderContext(app, false, BREAKDOWN_SCALE, section)} />
@@ -172,7 +173,8 @@
 		background: var(--surface-raised);
 		color: var(--text);
 		padding: 16px 20px 20px 32px;
-		max-width: min(960px, calc(100vw - 32px));
+		/* as wide as its content needs (formulas stay on one line), up to the window */
+		max-width: calc(100vw - 32px);
 		max-height: calc(100vh - 32px);
 	}
 	dialog::backdrop {
@@ -193,6 +195,7 @@
 	.formula {
 		font: 12px var(--mono);
 		color: var(--muted);
+		white-space: nowrap;
 	}
 	.pager {
 		display: flex;
@@ -213,7 +216,7 @@
 		margin: 6px 0 12px;
 	}
 	dialog.wide {
-		max-width: min(1240px, calc(100vw - 32px));
+		max-width: calc(100vw - 32px);
 	}
 	.attention {
 		display: grid;
@@ -280,6 +283,8 @@
 	}
 	.step-head {
 		height: 40px;
+		/* a tall formula (fractions) may reach into the gap above the strips, never get clipped */
+		overflow: visible;
 	}
 	.step-title {
 		font-size: 12px;

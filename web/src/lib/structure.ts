@@ -25,7 +25,7 @@ export interface LensWords {
 	noun: string;
 	/** what each decoder is, for explanations ("…decoder trained on layer 5's output") */
 	what: (layer: number | string) => string;
-	/** the formula of one decoder */
+	/** the formula of one decoder, LaTeX */
 	formula: (layer: number | string) => string;
 }
 
@@ -33,12 +33,12 @@ export const LENS_WORDS: Record<LensSource, LensWords> = {
 	trained: {
 		noun: 'probe',
 		what: (layer) => `a decoder trained on layer ${layer}'s output`,
-		formula: (layer) => `probe_${layer}(output) → class probabilities`
+		formula: (layer) => `p = \\operatorname{probe}_{${layer}}(x_{${layer}})`
 	},
 	final_head: {
 		noun: 'lens',
 		what: (layer) => `the model's own final head applied to layer ${layer}'s output (untrained: the raw logit lens)`,
-		formula: () => 'head(norm(output)) → class probabilities'
+		formula: (layer) => `p = \\operatorname{softmax}(\\operatorname{head}(\\operatorname{RMSNorm}(x_{${layer}})))`
 	}
 };
 

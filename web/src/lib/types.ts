@@ -44,6 +44,7 @@ export interface Stage {
 	/** ONNX output name; "{layer}" is replaced by the layer index in per-layer sections */
 	output: string;
 	kind: Kind;
+	/** LaTeX (KaTeX), e.g. "Q = x W_Q" */
 	formula: string;
 	/** what the stage is computed from: an earlier stage id of the section, or "input" */
 	inputs?: Partial<Record<Slot, string>>;

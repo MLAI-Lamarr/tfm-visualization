@@ -5,6 +5,7 @@
 	// legend below; hover a cell for its value); all columns share one height that fits the window.
 	// Clicking an input shows how it was computed in turn; ‹ / › (or ↑ / ↓) step through the rows.
 	// A decoder (logit-lens probe or the final prediction) gets ReadoutView instead.
+	import Tex from '#lib/viz/Tex.svelte';
 	import { nr } from '#lib/numbering.ts';
 	import { rowComputation, type Term } from '#lib/rowview.ts';
 	import { TRAIN_ROW_NOTE } from '#lib/renderers/props.ts';
@@ -168,7 +169,7 @@
 		{:else}
 			<div class="name">
 				<span class="title">{term.title}</span>
-				{#if term.formula}<span class="formula">{term.formula}</span>{/if}
+				{#if term.formula}<span class="formula"><Tex tex={term.formula} /></span>{/if}
 				<span class="origin">{term.origin}</span>
 			</div>
 		{/if}
@@ -230,7 +231,7 @@
 		background: var(--surface-raised);
 		color: var(--text);
 		padding: 16px 20px 20px;
-		max-width: min(1240px, calc(100vw - 32px));
+		max-width: calc(100vw - 32px);
 		max-height: calc(100vh - 32px);
 	}
 	dialog::backdrop {
@@ -300,7 +301,9 @@
 		gap: 10px;
 	}
 	.term {
-		width: 112px;
+		/* at least the value column; wider when a formula (on one line) needs it, the other text wraps */
+		width: min-content;
+		min-width: 112px;
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
@@ -341,6 +344,7 @@
 	.formula {
 		font: 11px var(--mono);
 		color: var(--text);
+		white-space: nowrap;
 	}
 	.origin {
 		font-size: 11px;

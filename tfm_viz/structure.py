@@ -20,7 +20,7 @@ and each section role is shown (web/src/lib/renderers/index.ts, web/src/lib/view
                                                         # the heads of their per-head stages
                "tokens": {"readout": int}}              # token sections: the first `readout`
                                                         # tokens are readout tokens, then the cells
-    stage = {"id", "title", "output", "kind", "formula",  # plus, optionally:
+    stage = {"id", "title", "output", "kind", "formula",  # formula: LaTeX (KaTeX), see below; plus, optionally:
              "inputs": {slot: id},        # what the stage is computed from: an earlier stage of the
                                           # section, or "input" (the section's input); the slots
                                           # are fixed per kind (KINDS)
@@ -31,6 +31,10 @@ and each section role is shown (web/src/lib/renderers/index.ts, web/src/lib/view
 Sections are the forward pass's blocks, in order; `role` (SECTION_ROLES) says what the block
 does. Output names may contain "{layer}", expanded for every layer of the section when it is per
 layer (each per-layer section counts its own layers).
+
+`formula` is LaTeX as KaTeX renders it (inline math, no $ delimiters; words in \\text{}): a short
+operation like `Q = x W_Q`, never weight values. web/src/lib/formulas.test.ts renders every published
+formula.
 
 Shape kinds (row_vectors, ...) say what a tensor looks like and take one optional `from` input.
 Operation kinds say how it was computed, and every one of their slots must be filled, e.g. an
@@ -112,19 +116,21 @@ def add_norm_breakdown(x: tuple[str, str], sublayer: tuple[str, str], prefix: st
     are (output, title); prefix names the <prefix>_{residual, norm_mean, norm_std, normalized}
     outputs; output is the normed result."""
     return [
-        stage("x", x[1], x[0], "row_vectors", "x"),
-        stage("sublayer", sublayer[1], sublayer[0], "row_vectors", "f(x)"),
-        stage("residual", "Residual sum", f"{prefix}_residual", "row_vectors", "s = x + w · f(x)"),
-        stage("mean", "Mean", f"{prefix}_norm_mean", "row_vectors", "μ = mean(s)"),
-        stage("std", "Std", f"{prefix}_norm_std", "row_vectors", "σ = √(var(s) + ε)"),
-        stage("normalized", "Normalized", f"{prefix}_normalized", "row_vectors", "n = (s − μ) / σ"),
-        stage("output", "Scale & shift", output, "row_vectors", "γ ⊙ n + β"),
+        stage("x", x[1], x[0], "row_vectors", r"x"),
+        stage("sublayer", sublayer[1], sublayer[0], "row_vectors", r"f(x)"),
+        stage("residual", "Residual sum", f"{prefix}_residual", "row_vectors", r"s = x + w \cdot f(x)"),
+        stage("mean", "Mean", f"{prefix}_norm_mean", "row_vectors", r"\mu = \operatorname{mean}(s)"),
+        stage("std", "Std", f"{prefix}_norm_std", "row_vectors", r"\sigma = \sqrt{\operatorname{var}(s) + \varepsilon}"),
+        stage("normalized", "Normalized", f"{prefix}_normalized", "row_vectors", r"n = \frac{s - \mu}{\sigma}"),
+        stage("output", "Scale & shift", output, "row_vectors", r"\gamma \odot n + \beta"),
     ]
 
 
-def attention_stages(prefix: str, *, q: str = "Q = x · W_Q", k: str = "K = x · W_K", v: str = "V = x · W_V",
-                     scores: str = "Q · Kᵀ / √d", probs: str = "softmax over the train-row keys",
-                     out: str = "concat(heads) · W_O", part: str = "Attention", x: str = SECTION_INPUT,
+def attention_stages(prefix: str, *, q: str = r"Q = x W_Q", k: str = r"K = x W_K", v: str = r"V = x W_V",
+                     scores: str = r"S = \frac{Q K^\top}{\sqrt{d}}",
+                     probs: str = r"P = \operatorname{softmax}_{\text{train keys}}(S)",
+                     out: str = r"\operatorname{concat}(\text{heads})\, W_O", part: str = "Attention",
+                     x: str = SECTION_INPUT,
                      breakdowns: dict[str, list[dict]] | None = None) -> list[dict]:
     """The stages of a multi-head attention over rows, in order: query, key, value (from `x`), scores,
     probabilities, context, attention output. Outputs are <prefix>_{q, k, v, scores, probs, context, out};
@@ -139,7 +145,7 @@ def attention_stages(prefix: str, *, q: str = "Q = x · W_Q", k: str = "K = x ·
               inputs={"query": "q", "key": "k"}, part=part),
         stage("probs", "Attention", f"{prefix}_probs", "attention_probs", probs, inputs={"scores": "scores"},
               part=part),
-        stage("context", "Context", f"{prefix}_context", "attention_context", "P · V",
+        stage("context", "Context", f"{prefix}_context", "attention_context", r"P V",
               inputs={"probs": "probs", "value": "v"}, part=part),
         stage("attn_out", "Attention output", f"{prefix}_out", "row_vectors", out, inputs={"from": "context"},
               part=part),

@@ -3,6 +3,7 @@
 	// first dimensions, columns aligned, so one dimension can be followed down through every step
 	// (e.g. s₀ = x₀ + w · f(x)₀, then n₀ = (s₀ − μ) / σ). Steps with one value per row (mean, std)
 	// show it once. Every number is a graph output, only indexed here.
+	import Tex from '#lib/viz/Tex.svelte';
 	import { nr } from '#lib/numbering.ts';
 	import type { TensorData, Stage } from '#lib/types.ts';
 	import { rowValues, type Selection } from '#lib/renderers/views.ts';
@@ -49,7 +50,7 @@
 		<div class="head"></div>
 		{#each lines as line (line.step.id)}
 			<div class="title">{line.step.title}</div>
-			<div class="formula">{line.step.formula}</div>
+			<div class="formula"><Tex tex={line.step.formula} /></div>
 			<div class="eq">=</div>
 			{#if line.scalar}
 				<div class="num scalar" style:grid-column="span {shown}">{formatValue(line.values[0])}</div>

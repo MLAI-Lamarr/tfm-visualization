@@ -10,6 +10,7 @@
 	import { formatValue, robustMax } from '#lib/viz/domain.ts';
 	import RowStrips from '#lib/viz/RowStrips.svelte';
 	import type { Section } from '#lib/types.ts';
+	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
 	import { renderContext } from './context.ts';
 
 	let { app, section, column }: { app: App; section: Section; column: Extract<FlowColumn, { kind: 'qkv' }> } =
@@ -33,16 +34,19 @@
 		`${stages[sub].title}, head ${nr(ctx.head)}, dim ${nr(c)}: ${formatValue(views[sub].get(r, c))}`
 	];
 	const title = $derived(stages.map((s) => s.title).join(' / '));
-	const hint = $derived(
-		[...stages.map((s) => `${s.title}: ${s.formula}`), `Per row from top: ${title} (click to enlarge)`].join('\n')
-	);
+	/** the three formulas stacked, for the title's tooltip */
+	const tex = $derived(`\\begin{gathered}${stages.map((s) => s.formula).join(' \\\\ ')}\\end{gathered}`);
+	const hint = $derived([`Per row from top: ${title}`, 'click to enlarge']);
 	const label = $derived(`${title}, head ${nr(ctx.head)}: ${views[0].rows} rows × ${views[0].cols} dimensions each`);
 </script>
 
 <div class="column stage" data-col={column.id} data-stage={column.id}>
 	<button
 		class="title"
-		title={hint}
+		aria-label="{title}: per row from top (click to enlarge)"
+		onpointerenter={(e) => tooltip.show(e, hint, tex)}
+		onpointermove={(e) => tooltip.show(e, hint, tex)}
+		onpointerleave={() => tooltip.hide()}
 		onclick={() => (app.expanded = { section: section.id, stage: column.id })}
 	>
 		<span class="text">Q · K · V</span>

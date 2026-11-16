@@ -6,6 +6,7 @@
 	// accuracy; click a layer to show its decoder. Every number is a graph output; only the probes'
 	// predicted class is the largest probability picked here (display only, the structure names no
 	// probe prediction).
+	import Tex from '#lib/viz/Tex.svelte';
 	import type { Snippet } from 'svelte';
 	import { nr } from '#lib/numbering.ts';
 	import { TRAIN_ROW_NOTE } from '#lib/renderers/props.ts';
@@ -110,7 +111,7 @@
 		<div class="arrow" aria-hidden="true">→</div>
 		<div class="box">
 			<div class="box-title">Softmax</div>
-			<div class="formula">{readout.formula}</div>
+			<div class="formula"><Tex tex={readout.formula} /></div>
 			<p>turns the scores into probabilities that add up to 100%.</p>
 		</div>
 		<div class="arrow" aria-hidden="true">→</div>
@@ -235,7 +236,9 @@
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
-		width: 112px;
+		/* at least 112 px; wider when its formula (on one line) needs it */
+		width: min-content;
+		min-width: 112px;
 		flex: none;
 	}
 	.arrow {
@@ -268,6 +271,7 @@
 	.formula {
 		font: 11px var(--mono);
 		color: var(--text);
+		white-space: nowrap;
 	}
 	.bars {
 		width: 250px;

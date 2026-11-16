@@ -70,7 +70,7 @@ Writes `models/<name>/` (pyproject, NOTICE / LICENSE placeholders, `tfm_<name>/{
   - per head: `query` / `key` / `value`, `attention_scores` {query, key}, `attention_probs` {scores}, `attention_context` {probs, value}, `head_vectors`, `head_scalars` (batch, heads);
   - cells / tokens / learned points: `cell_vectors`, `cell_head_vectors`, `token_vectors`, `token_head_vectors`, `token_attention`, `point_vectors`, `point_head_vectors`, `point_row_attention`, `row_point_attention`;
   - residuals: `add_norm` {x, sublayer} (post-norm), `residual_add` {x, sublayer} (pre-norm, the shape of x).
-  Formulas are short operations (`Q̃ = RMSNorm(x · W_Q) · a_h log n`), never weight values.
+  Formulas are LaTeX (KaTeX, inline, no `$`; words in `\text{}`; Python raw strings), short operations like `r"\tilde{Q} = \operatorname{RMSNorm}(x W_Q) \cdot a_h \log n"`, never weight values; `web/src/lib/formulas.test.ts` typesets every published formula after `publish_web.py`.
 - **Check**: `uv run python scripts/export_onnx.py --model <name> --check` (validates the structure); ONNX-vs-torch tests (`tests/onnx_parity.py`) at **row, feature and batch counts other than the sample's**, with dropped columns and NaNs. Kumo needed `3e-4 + 3e-5·max|t|` (per-head RMSNorm rescales drift in late keys) and probabilities within 1e-4; measure before loosening, and say why in the test.
 
 ## 4. Frontend (one or two steps)

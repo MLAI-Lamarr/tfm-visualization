@@ -30,6 +30,7 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"dependencies": {
+		"katex": "0.19.1",
 		"onnxruntime-web": "1.30.0"
 	}
 }

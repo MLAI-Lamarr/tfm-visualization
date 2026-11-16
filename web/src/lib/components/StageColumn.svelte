@@ -5,6 +5,7 @@
 	import { fill } from '#lib/tensor.ts';
 	import type { Section, Stage } from '#lib/types.ts';
 	import { residualInput } from '#lib/structure.ts';
+	import { tooltip } from '#lib/viz/tooltip.svelte.ts';
 	import { renderContext } from './context.ts';
 
 	let { app, section, stage }: { app: App; section: Section; stage: Stage } = $props();
@@ -16,7 +17,10 @@
 <div class="column stage" data-col={stage.id} data-stage={stage.id}>
 	<button
 		class="title"
-		title="{stage.title}{stage.formula ? `: ${stage.formula}` : ''} (click to enlarge)"
+		aria-label="{stage.title} (click to enlarge)"
+		onpointerenter={(e) => tooltip.show(e, [stage.title, 'click to enlarge'], stage.formula)}
+		onpointermove={(e) => tooltip.show(e, [stage.title, 'click to enlarge'], stage.formula)}
+		onpointerleave={() => tooltip.hide()}
 		onclick={() => (app.expanded = { section: section.id, stage: stage.id })}
 	>
 		<span class="text">{#if residualInput(stage)}<span class="plus" aria-hidden="true">⊕</span>{/if}{stage.title}</span>

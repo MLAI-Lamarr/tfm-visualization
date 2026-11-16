@@ -95,7 +95,7 @@ test('Q / K / V and add & norm strips show their computation', async ({ page }) 
 	await expect(dialog(page).locator('[data-group="output"]')).toHaveCount(3);
 	// Q, K, V are what this dialog computes: their formulas, no links back to the dialog itself
 	await expect(dialog(page).locator('[data-group="output"] button')).toHaveCount(0);
-	await expect(dialog(page).locator('[data-group="output"]').first()).toContainText('Q = x · W_Q');
+	await expect(dialog(page).locator('[data-group="output"] .formula annotation').first()).toHaveText('Q = x W_Q');
 	await expect(dialog(page).locator('[data-group="input"]')).toContainText('Layer 1 · Add & norm');
 
 	await dialog(page).locator('[data-group="input"] button').click();
