@@ -51,7 +51,11 @@
 	{#each views as view, i (i)}
 		<div class="sub" class:selected={i === selected} data-sub={i}>
 			<RowStrips {view} kind="diverging" domain={i < readout ? domains.readout : domains.cells} width={SUB.width}
-				describe={(r, c, v) => [rowName(r, ctx), `${name(i)}, dim ${nr(c)}: ${formatValue(v)}`]}
+				describe={(r, c, v) => [
+						rowName(r, ctx),
+						`${name(i)}, dim ${nr(c)}: ${formatValue(v)}`,
+						...(i === selected ? [] : [`click: select ${name(i)}`])
+					]}
 				label="{stage.title}: {name(i)}, {view.rows} rows × {view.cols} dimensions"
 				{...stripProps(ctx, stage)}
 				onpick={(row) => {
@@ -68,14 +72,26 @@
 	}
 	.sub {
 		position: relative;
+		cursor: pointer;
 	}
-	/* the selected cell or token: a frame around its sub-column */
-	.sub.selected::after {
+	/* any other cell or token: outlined on hover, it can be selected */
+	.sub:not(.selected):hover::after {
 		content: '';
 		position: absolute;
 		inset: -1px;
-		border: 1.5px solid var(--accent);
+		border: 1px dashed var(--accent);
 		border-radius: 2px;
 		pointer-events: none;
+	}
+	/* the selected one: a frame joined to its filled header tab (components/CellHeader.svelte) */
+	.sub.selected::after {
+		content: '';
+		position: absolute;
+		inset: 0 -1px -1px;
+		border: 2px solid var(--accent);
+		border-top: none;
+		border-radius: 0 0 3px 3px;
+		pointer-events: none;
+		z-index: 1;
 	}
 </style>

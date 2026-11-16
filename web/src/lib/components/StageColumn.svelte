@@ -20,7 +20,7 @@
 	const tensor = $derived(app.result!.outputs[fill(stage.output, app.layerOf(section))]);
 </script>
 
-<div class="column stage" class:cellular data-col={stage.id} data-stage={stage.id}>
+<div class="column stage" class:cellular style:--cell-header-h="20px" data-col={stage.id} data-stage={stage.id}>
 	<button
 		class="title"
 		aria-label="{stage.title} (click to enlarge)"
@@ -61,7 +61,7 @@
 	}
 	/* a cell column's title leaves room for the header of its cells */
 	.cellular .title {
-		height: calc(var(--head-h) - 13px);
+		height: calc(var(--head-h) - var(--cell-header-h));
 	}
 	.text {
 		/* stage titles are short; a long word may overflow into the gap */

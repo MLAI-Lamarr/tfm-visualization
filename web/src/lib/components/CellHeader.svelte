@@ -1,6 +1,7 @@
 <script lang="ts">
-	// The header of a cell or token column: one button per sub-column (renderers/cells.ts), the
-	// selected one highlighted. A click selects that cell (and its token) or readout token.
+	// The header of a cell or token column: one chip per sub-column (renderers/cells.ts), the
+	// selected one filled and joined to its framed sub-column below like a tab. A click selects that
+	// cell (and its token) or readout token.
 	import { CELL_KINDS, SUB, shortLabel, subCount, subWidth } from '#lib/renderers/cells.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { cellLabel, tokenLabel } from '#lib/structure.ts';
@@ -37,31 +38,45 @@
 <style>
 	.header {
 		display: flex;
+		height: var(--cell-header-h);
+		align-items: flex-end;
 	}
 	button {
 		all: unset;
 		box-sizing: border-box;
 		flex: none;
-		height: 13px;
-		font-size: 8.5px;
-		line-height: 13px;
+		height: 16px;
+		font-size: 9px;
+		line-height: 14px;
 		text-align: center;
-		color: var(--muted);
-		border-radius: 2px;
+		color: var(--text);
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-bottom: none;
+		border-radius: 4px 4px 0 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		cursor: pointer;
 	}
 	button:hover {
-		color: var(--text);
+		border-color: var(--accent);
+		color: var(--accent);
 		background: var(--surface-raised);
 	}
+	/* the selected cell: a filled tab, joined to its sub-column's frame */
 	button.selected {
-		color: var(--accent);
+		color: var(--bg);
+		background: var(--accent);
+		border-color: var(--accent);
 		font-weight: 600;
+		height: 18px;
+		line-height: 16px;
+		/* as wide as the sub-column's frame below */
+		box-shadow: -1px 0 0 var(--accent), 1px 0 0 var(--accent);
 	}
 	button:focus-visible {
 		outline: 2px solid var(--accent);
+		outline-offset: 1px;
 	}
 </style>
