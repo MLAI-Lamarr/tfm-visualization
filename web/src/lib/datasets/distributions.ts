@@ -13,10 +13,13 @@ export interface Distribution {
 	b: number;
 }
 
-export const DISTRIBUTIONS: Record<DistributionKind, { label: string; params: [string, string]; defaults: [number, number] }> = {
-	uniform: { label: 'Uniform (decimals)', params: ['from', 'to'], defaults: [-1, 1] },
-	integer: { label: 'Integer (whole numbers)', params: ['from', 'to'], defaults: [1, 3] },
-	normal: { label: 'Normal (bell curve)', params: ['mean', 'sd'], defaults: [0, 1] }
+export const DISTRIBUTIONS: Record<
+	DistributionKind,
+	{ label: string; help: string; params: [string, string]; defaults: [number, number] }
+> = {
+	uniform: { label: 'Uniform', help: 'decimal numbers, evenly spread from … to', params: ['from', 'to'], defaults: [-1, 1] },
+	integer: { label: 'Integer', help: 'whole numbers from … to, each equally likely', params: ['from', 'to'], defaults: [1, 3] },
+	normal: { label: 'Normal', help: 'a bell curve around the mean', params: ['mean', 'sd'], defaults: [0, 1] }
 };
 
 export const isDistribution = (kind: FeatureKind): kind is DistributionKind => kind !== 'formula';
