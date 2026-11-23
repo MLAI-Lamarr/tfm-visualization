@@ -29,3 +29,13 @@ describe('clampTrainSize', () => {
 		expect(clampTrainSize(5.6, labels)).toBe(6);
 	});
 });
+
+describe('clampTrainSize for regression', () => {
+	const targets = [0.5, -1.2, 3.3, 0.1, 2.2, 7];
+
+	it('keeps two rows on each side, whatever the targets', () => {
+		expect(clampTrainSize(0, targets, true)).toBe(2);
+		expect(clampTrainSize(20, targets, true)).toBe(4);
+		expect(clampTrainSize(2.6, targets, true)).toBe(3);
+	});
+});

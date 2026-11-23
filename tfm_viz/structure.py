@@ -4,11 +4,13 @@ stage names its output's `kind` (what the tensor is), and the web frontend decid
 and each section role is shown (web/src/lib/renderers/index.ts, web/src/lib/view.ts).
 
     {
+      "task":       "classification" | "regression"  # TASKS; decides the keys of final and logit_lens
       "inputs":     {graph input: binding}  # what each input means; bindings in INPUT_BINDINGS
-      "limits":     {"max_features": int, "max_classes": int}
-      "final":      {"probs", "pred", "accuracy"}
-      "logit_lens": {"section", "probs", "accuracy", "source"}  # optional: a class readout per layer
-                                            # of a per-layer section; source in LENS_SOURCES
+      "limits":     {"max_features": int, "max_classes": int}  # max_features <= MAX_FEATURES;
+                                            # max_classes: classification only
+      "final":      {key: output}           # FINAL_KEYS[task], e.g. {"probs", "pred", "accuracy"}
+      "logit_lens": {"section", "source", key: output}  # optional: a readout per layer of a per-layer
+                                            # section, LENS_KEYS[task]; source in LENS_SOURCES
       "cells":      {"section", "features", "count"}  # optional: models with one token per feature
                                             # group; features = output (batch, cells, group) int64,
                                             # the original feature index of each group member (-1
@@ -36,7 +38,8 @@ embedding), compression (an optional block before the ICL layers that turns a ro
 row vector: column and feature attention; feature attention inside every ICL layer stays a part of
 the ICL layer), icl (the attention layers over rows) and output (decoding). Modules come in that
 order, each in consecutive sections; every one but compression is required. A per-layer section is
-titled "<module name> layer" (MODULES), e.g. "ICL layer". Output names may contain "{layer}", expanded for every layer of the section when it is per
+titled "<module name> layer" (MODULES), e.g. "ICL layer", or "<module name> layer · <part>" when a module
+has several per-layer sections (TabICLv2: "Compression layer · columns", "Compression layer · rows"). Output names may contain "{layer}", expanded for every layer of the section when it is per
 layer (each per-layer section counts its own layers).
 
 `formula` is LaTeX as KaTeX renders it (inline math, no $ delimiters; words in \\text{}): a short
@@ -63,6 +66,9 @@ KINDS = {
     "head_vectors": (HEAD_VECTORS, ("from",)),  # one vector per head and row
     "head_scalars": (("batch", "heads"), ("from",)),  # one number per head (e.g. a query scale)
     "class_probs": (("rows", "batch", "classes"), ("from",)),  # probabilities per row
+    "target_values": (("rows", "batch"), ("from",)),  # one number per row (regression target or prediction)
+    "quantiles": (("rows", "batch", "quantiles"), ("from",)),  # a predicted distribution per row, ascending
+    "head_channels": (("batch", "heads", "dim"), ("from",)),  # one vector per head (e.g. a per-channel scale)
     "cell_vectors": (("rows", "batch", "cells", "dim"), ("from",)),  # one vector per row and cell
     "cell_head_vectors": (("batch", "cells", "heads", "rows", "dim"), ("from",)),  # per cell, head and row
     "token_vectors": (("rows", "batch", "tokens", "dim"), ("from",)),  # a row's tokens (readouts + cells)
@@ -95,6 +101,19 @@ SECTION_ROLES = {"preprocessing", "embedding", "layer", "prediction"}
 MODULES = {"input": "Input", "compression": "Compression", "icl": "ICL", "output": "Output"}
 OPTIONAL_MODULES = {"compression"}
 
+# What the model predicts; decides the readout keys of `final` and `logit_lens` (output names)
+TASKS = {"classification", "regression"}
+FINAL_KEYS = {
+    "classification": ("probs", "pred", "accuracy"),  # class_probs, (rows, batch) int64, (batch,)
+    # pred = mean of the quantiles, median, lower / upper = the 10% / 90% quantiles (rows, batch);
+    # quantiles (rows, batch, Q) ascending; r2 / rmse (batch,) over the test rows with a known target
+    "regression": ("pred", "median", "lower", "upper", "quantiles", "r2", "rmse"),
+}
+LENS_KEYS = {
+    "classification": ("probs", "accuracy"),
+    "regression": ("pred", "lower", "upper", "quantiles", "r2", "rmse"),
+}
+
 # Where a logit lens' per-layer readouts come from
 LENS_SOURCES = {
     "trained",  # a probe trained per layer
@@ -105,6 +124,7 @@ LENS_SOURCES = {
 INPUT_BINDINGS = {
     "features",  # (rows, batch, features) table cells, NaN for empty
     "labels",  # (rows, batch) class index per row, -1 for unknown
+    "targets",  # (rows, batch) regression target per row, NaN for unknown
     "train_size",  # int64 scalar, the number of train rows
     "num_classes",  # int64 scalar, the dataset's class count
     "default_layer_weights",  # the manifest's default_layer_weights
@@ -112,6 +132,10 @@ INPUT_BINDINGS = {
 
 
 SECTION_INPUT = "input"
+
+# The feature cap of every model (limits.max_features at most this): a run's outputs live in the browser,
+# and per-cell models grow with the features (Kumo Tabular and TabICLv2 ~130 MB per run at 100 rows × 12).
+MAX_FEATURES = 12
 
 
 def stage(id: str, title: str, output: str, kind: str, formula: str = "", *, inputs: dict[str, str] | None = None,
@@ -182,11 +206,20 @@ def validate_structure(structure: dict, input_names: list[str], output_ranks: di
     if set(structure["inputs"]) != set(input_names):
         errors.append(f"structure inputs {sorted(structure['inputs'])} != graph inputs {sorted(input_names)}")
     errors += [f"unknown input binding {b!r}" for b in structure["inputs"].values() if b not in INPUT_BINDINGS]
+    if structure.get("limits", {}).get("max_features", 0) > MAX_FEATURES:
+        errors.append(f"limits.max_features {structure['limits']['max_features']} > MAX_FEATURES {MAX_FEATURES} "
+                      "(the global feature cap)")
     if "layers" in structure:
         errors.append("top-level 'layers' is gone: per-layer sections carry 'layers', probes are 'logit_lens'")
 
     sections = {s["id"]: s for s in structure["sections"]}
-    referenced = [(structure["final"][key], None) for key in ("probs", "pred", "accuracy")]
+    task = structure.get("task", "classification")
+    if task not in TASKS:
+        errors.append(f"unknown task {task!r}")
+        task = "classification"
+    missing = [key for key in FINAL_KEYS[task] if key not in structure["final"]]
+    errors += [f"final: no {key!r} ({task})" for key in missing]
+    referenced = [(structure["final"][key], None) for key in FINAL_KEYS[task] if key not in missing]
     if lens := structure.get("logit_lens"):
         if lens.get("source") not in LENS_SOURCES:
             errors.append(f"logit_lens: unknown source {lens.get('source')!r}")
@@ -194,7 +227,8 @@ def validate_structure(structure: dict, input_names: list[str], output_ranks: di
         if lens_section is None or not lens_section.get("per_layer"):
             errors.append(f"logit_lens: section {lens.get('section')!r} is not a per-layer section")
         else:
-            referenced += [(n, None) for key in ("accuracy", "probs")
+            errors += [f"logit_lens: no {key!r} ({task})" for key in LENS_KEYS[task] if key not in lens]
+            referenced += [(n, None) for key in LENS_KEYS[task] if key in lens
                            for n in expand(lens[key], section_layers(lens_section))]
     if cells := structure.get("cells"):
         if cells.get("section") not in sections:
@@ -249,7 +283,8 @@ def validate_structure(structure: dict, input_names: list[str], output_ranks: di
 
 def validate_modules(structure: dict) -> list[str]:
     """Every section names a module; modules come in MODULES order, each in consecutive sections, all
-    but the optional ones present, each described; per-layer sections are titled "<name> layer"."""
+    but the optional ones present, each described; per-layer sections are titled "<name> layer" or
+    "<name> layer · <part>"."""
     errors = []
     order = list(MODULES)
     used = []
@@ -262,7 +297,8 @@ def validate_modules(structure: dict) -> list[str]:
             errors.append(f"section {section['id']}: module {module!r} comes after {used[-1]!r}")  # or is split
         if not used or used[-1] != module:
             used.append(module)
-        if section.get("per_layer") and section.get("title") != f"{MODULES[module]} layer":
+        title, expected = section.get("title") or "", f"{MODULES[module]} layer"
+        if section.get("per_layer") and title != expected and not title.startswith(f"{expected} · "):
             errors.append(f"section {section['id']}: a per-layer section of module {module!r} is titled "
                           f"{MODULES[module] + ' layer'!r}, not {section.get('title')!r}")
     errors += [f"modules: no section in module {m!r}" for m in MODULES if m not in OPTIONAL_MODULES and m not in used]

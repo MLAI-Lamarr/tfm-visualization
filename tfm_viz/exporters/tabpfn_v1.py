@@ -14,7 +14,7 @@ from tfm_viz import WEIGHTS_DIR
 from tfm_viz.data import sample_task
 from tfm_viz.exporters.base import ExportSpec, HookCapture
 from tfm_viz.exporters.readout import READOUT_SUFFIXES, readouts
-from tfm_viz.structure import SECTION_INPUT, add_norm_breakdown, attention_stages, stage
+from tfm_viz.structure import MAX_FEATURES, SECTION_INPUT, add_norm_breakdown, attention_stages, stage
 
 CHECKPOINT = WEIGHTS_DIR / "tabpfn_v1" / CHECKPOINT_NAME
 NUM_LAYERS = 12
@@ -118,9 +118,11 @@ def sample_inputs(rows: int = 60, train_size: int = 50, batch: int = 1, seed: in
 def structure(num_heads: int, max_features: int, max_classes: int) -> dict:
     """The structure spec (see tfm_viz/structure.py): the stages of the forward pass, in order."""
     return {
+        "task": "classification",
         "inputs": {"x": "features", "y": "labels", "train_size": "train_size",
                    "num_classes": "num_classes", "layer_weights": "default_layer_weights"},
-        "limits": {"max_features": max_features, "max_classes": max_classes},
+        # the model pads to max_features (100); the app's cap is the global MAX_FEATURES
+        "limits": {"max_features": min(max_features, MAX_FEATURES), "max_classes": max_classes},
         "logit_lens": {"section": "layer", "source": "trained",
                        "accuracy": "layer_{layer}_probe_accuracy", "probs": "layer_{layer}_probe_probs"},
         "final": {"probs": "final_probs", "pred": "final_pred", "accuracy": "final_accuracy"},

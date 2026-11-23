@@ -15,7 +15,16 @@ export function minTrainSize(labels: readonly number[]): number {
 	return 1;
 }
 
-/** `trainSize` rounded and clamped: every class in train, at least one test row */
-export function clampTrainSize(trainSize: number, labels: readonly number[]): number {
-	return Math.min(Math.max(Math.round(trainSize), minTrainSize(labels)), labels.length - 1);
+/** Regression: R² needs two test rows, and the target's standardization two train rows */
+export const MIN_REGRESSION_SIDE = 2;
+
+/** The smallest train size: classification keeps every class in train, regression two rows */
+export const lowestTrainSize = (labels: readonly number[], regression = false): number =>
+	regression ? MIN_REGRESSION_SIDE : minTrainSize(labels);
+
+/** `trainSize` rounded and clamped: every class in train and at least one test row (classification), or
+ * at least two rows on each side (regression) */
+export function clampTrainSize(trainSize: number, labels: readonly number[], regression = false): number {
+	const highest = labels.length - (regression ? MIN_REGRESSION_SIDE : 1);
+	return Math.min(Math.max(Math.round(trainSize), lowestTrainSize(labels, regression)), highest);
 }

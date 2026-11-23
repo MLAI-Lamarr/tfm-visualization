@@ -1,0 +1,11 @@
+{
+  "source": "synthetic",
+  "task": "regression",
+  "title": "Linear: 2 x1 − x2 + noise",
+  "description": "Two uniform features; the target is a linear function of both plus Gaussian noise (sd 0.1).",
+  "features": [
+    {"name": "x1", "value": "uniform(-1, 1)"},
+    {"name": "x2", "value": "uniform(-1, 1)"}
+  ],
+  "label": "2 * x1 - x2 + normal(0, 0.1)"
+}

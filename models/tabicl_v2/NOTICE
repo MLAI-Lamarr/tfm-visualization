@@ -1,0 +1,53 @@
+tfm_tabicl_v2
+=============
+
+This package is a trimmed copy of the inference path of TabICLv2 (classifier and regressor).
+
+Modified from soda-inria/tabicl, release 2.2.0 (commit 0dbff3ec8fc68c123c87af77b0ea8b25cd2d23f3),
+https://github.com/soda-inria/tabicl (src/tabicl/_model, src/tabicl/_sklearn). Licensed under the
+BSD 3-Clause License (see LICENSE).
+
+  Copyright (c) 2025, Soda team @ Inria
+
+Changes: reduced to the released v2 configuration on numerical features (feature grouping "same",
+target-aware non-affine column embedding, pre-norm, QASSMax "qassmax-mlp-elementwise", split-half RoPE)
+for at most 10 classes or regression (no mixed-radix ensembles, hierarchical classification, KV / repr
+caches, InferenceManager batching and offloading, flash attention, training paths, other SSMax or RoPE
+variants); attention computed by hand (q kᵀ / √d, softmax, context) to expose per-head maps and every
+step of the query scaling; the train/test split and the number of valid columns given as tensors and
+applied as masks, the SSMax length as a tensor; the 4 CLS placeholder columns are not run through the
+column embedding (their output is overwritten upstream); one-hot label encoding by comparison; every
+row is a query in every layer; broadcasts and positions computed from the data (not .expand() / arange
+of a shape) so the traced ONNX graph keeps its sizes dynamic; named nn.Identity hook points added;
+preprocessing (SimpleImputer, UniqueFeatureFilter, CustomStandardScaler, OutlierRemover of one
+ensemble member with normalization "none" and no feature or class shuffle, and the regressor's target
+StandardScaler) ported to reference functions and to nn.Modules that remove dropped columns with a
+gather instead of data-dependent slicing.
+
+The checkpoints are not part of this package. They are downloaded from
+https://huggingface.co/jingang/TabICL (revision 4dcd344ece2c00be9e831fdd35bed57b5ad83e19:
+tabicl-classifier-v2-20260212.ckpt, tabicl-regressor-v2-20260212.ckpt), released under the
+BSD 3-Clause License, Copyright (c) 2025, Soda team @ Inria.
+
+src/tabicl/_model/rope.py (the source of the rotary embedding) states that it is copied from
+https://github.com/lucidrains/rotary-embedding-torch, MIT License:
+
+  Copyright (c) 2021 Phil Wang
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.

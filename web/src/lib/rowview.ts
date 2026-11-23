@@ -8,11 +8,11 @@
 import { flowColumns } from '#lib/flow.ts';
 import { PER_HEAD, ROW_ATTENTION, rowView, type Selection } from '#lib/renderers/views.ts';
 import { at, batchRow, fill, rowMatrix, type MatrixView } from '#lib/tensor.ts';
-import type { Section, Stage, Structure, Tensors } from '#lib/types.ts';
+import type { Section, Stage, Structure, Task, TensorData, Tensors } from '#lib/types.ts';
 import type { ScaleKind } from '#lib/viz/colors.ts';
 import { robustMax, rowScaled } from '#lib/viz/domain.ts';
 import { nr } from '#lib/numbering.ts';
-import { layerCount, lensWords, logitLens, shapeKind } from '#lib/structure.ts';
+import { decoders, layerCount, lensWords, logitLens, sectionHeading, shapeKind, taskOf } from '#lib/structure.ts';
 
 /** A stage (or a Q / K / V column, by its column id) of a section, or a layer's logit-lens probe */
 export type RowTarget =
@@ -62,7 +62,7 @@ export interface RowComputation {
 }
 
 /** One decoder's readout over all rows: a layer's probe, or the final decoder */
-export interface ReadoutColumn {
+export type ReadoutColumn = {
 	/** e.g. "Layer 5 probe", "Final decoder" */
 	name: string;
 	/** axis label, e.g. "L5", "Out" */
@@ -70,12 +70,30 @@ export interface ReadoutColumn {
 	/** what it decodes, e.g. "layer 5's output" */
 	reads: string;
 	target: RowTarget;
-	probs: MatrixView;
-	/** test accuracy, NaN without labelled test rows */
-	accuracy: number;
-	/** the graph's predicted class of a row, where the structure names it (the final output) */
-	pred: ((row: number) => number) | null;
-}
+} & (
+	| {
+			task: 'classification';
+			probs: MatrixView;
+			/** test accuracy, NaN without labelled test rows */
+			accuracy: number;
+			/** the graph's predicted class of a row, where the structure names it (the final output) */
+			pred: ((row: number) => number) | null;
+	  }
+	| {
+			task: 'regression';
+			/** rows × quantiles, ascending, in target units */
+			quantiles: MatrixView;
+			/** a row's ŷ (the mean of the quantiles) and 10% / 90% quantiles */
+			pred: (row: number) => number;
+			lower: (row: number) => number;
+			upper: (row: number) => number;
+			/** the median, where the structure names it (the final output) */
+			median: ((row: number) => number) | null;
+			/** over the labelled test rows, NaN without */
+			r2: number;
+			rmse: number;
+	  }
+);
 
 export interface Readout {
 	columns: ReadoutColumn[];
@@ -85,6 +103,7 @@ export interface Readout {
 	formula: string;
 	/** what the per-layer decoders are called ("probe", "lens") */
 	noun: string;
+	task: Task;
 }
 
 export interface RowData {
@@ -120,8 +139,7 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 	const { structure, outputs, selection, trainSize, features, featureNames } = data;
 	const head = selection.head;
 	const sections = structure.sections;
-	const sectionName = (section: Section, layer: number | null) =>
-		`${section.title}${section.per_layer && layer !== null ? ` ${nr(layer)}` : ''}`;
+	const sectionName = sectionHeading;
 
 	function colNames(cols: number, kind: Stage['kind']) {
 		if (kind === 'attention_scores' || kind === 'attention_probs') return (c: number) => `key row ${nr(c)}`;
@@ -138,6 +156,11 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 			// one value per head, the same for every row
 			const scalar: MatrixView = { rows: features.length, cols: 1, get: () => at(t, 0, head) };
 			return { kind: 'vector', view: scalar, scale: 'diverging', domain: Math.abs(at(t, 0, head)) || 1, colName: () => 'value' };
+		}
+		if (kind === 'head_channels') {
+			// one vector per head, the same for every row
+			const channels: MatrixView = { rows: features.length, cols: t.dims[2], get: (_r, c) => at(t, 0, head, c) };
+			return { kind: 'vector', view: channels, scale: 'diverging', domain: robustMax(channels) || 1, colName: (c) => `channel ${nr(c)}` };
 		}
 		const view = rowView(kind, t, selection);
 		if (!view) {
@@ -234,40 +257,59 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 		const prediction = sections.find((s) => s.role === 'prediction');
 		const final = prediction?.stages.at(-1);
 		if (!prediction || !final) return undefined;
-		const lensInfo = logitLens(structure);
-		const count = lensInfo?.count ?? 0;
-		const { probs, accuracy } = lensInfo?.lens ?? { probs: '', accuracy: '' };
-		const pred = outputs[structure.final.pred];
 		const words = lensWords(structure);
-		const columns: ReadoutColumn[] = [
-			...Array.from({ length: count }, (_, l) => ({
-				name: `Layer ${nr(l)} ${words.noun}`,
-				short: `L${nr(l)}`,
-				reads: `layer ${nr(l)}'s output`,
-				target: { kind: 'probe', layer: l } as RowTarget,
-				probs: rowMatrix(outputs[fill(probs, l)]),
-				accuracy: at(outputs[fill(accuracy, l)], 0),
-				pred: null
-			})),
-			{
-				name: 'Final decoder',
-				short: 'Out',
-				reads: `the last layer's output`,
-				target: { kind: 'stage', section: prediction.id, stage: final.id, layer: null },
-				probs: rowMatrix(outputs[structure.final.probs]),
-				accuracy: at(outputs[structure.final.accuracy], 0),
-				pred: (row) => at(pred, row, 0)
-			}
-		];
-		return { columns, current: current < 0 ? columns.length - 1 : current, formula: final.formula, noun: words.noun };
+		const perRow = (t: TensorData) => (row: number) => at(t, row, 0);
+		const columns: ReadoutColumn[] = decoders(structure, outputs).map((d) => {
+			const where =
+				d.layer === null
+					? {
+							name: 'Final decoder',
+							short: 'Out',
+							reads: `the last layer's output`,
+							target: { kind: 'stage', section: prediction.id, stage: final.id, layer: null } as RowTarget
+						}
+					: {
+							name: `Layer ${nr(d.layer)} ${words.noun}`,
+							short: `L${nr(d.layer)}`,
+							reads: `layer ${nr(d.layer)}'s output`,
+							target: { kind: 'probe', layer: d.layer } as RowTarget
+						};
+			return d.task === 'classification'
+				? { ...where, task: d.task, probs: rowMatrix(d.probs), accuracy: d.accuracy, pred: d.pred && perRow(d.pred) }
+				: {
+						...where,
+						task: d.task,
+						quantiles: rowMatrix(d.quantiles),
+						pred: perRow(d.pred),
+						lower: perRow(d.lower),
+						upper: perRow(d.upper),
+						median: d.median && perRow(d.median),
+						r2: d.r2,
+						rmse: d.rmse
+					};
+		});
+		return {
+			columns,
+			current: current < 0 ? columns.length - 1 : current,
+			formula: final.formula,
+			noun: words.noun,
+			task: taskOf(structure)
+		};
 	}
 
 	if (target.kind === 'probe') {
 		const lensInfo = logitLens(structure);
 		if (!lensInfo) return null;
 		const section = lensInfo.section;
-		const probs = outputs[fill(lensInfo.lens.probs, target.layer)];
 		const words = lensWords(structure);
+		const lens = lensInfo.lens;
+		let probeValue: TermValue;
+		if ('probs' in lens) {
+			probeValue = { kind: 'classes', view: rowMatrix(outputs[fill(lens.probs, target.layer)]) };
+		} else {
+			const view = rowMatrix(outputs[fill(lens.quantiles, target.layer)]);
+			probeValue = { kind: 'vector', view, scale: 'diverging', domain: robustMax(view), colName: (c) => `quantile ${nr(c)}` };
+		}
 		return {
 			title: `Logit lens · layer ${nr(target.layer)} ${words.noun}`,
 			inputs: [stageTerm(section, section.stages.at(-1)!, target.layer)],
@@ -278,7 +320,7 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 					title: `Layer ${nr(target.layer)} ${words.noun}`,
 					formula: words.formula(nr(target.layer)),
 					origin: words.what(nr(target.layer)),
-					value: { kind: 'classes', view: rowMatrix(probs) },
+					value: probeValue,
 					source: null,
 					perHead: false
 				}
@@ -297,10 +339,12 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 	const column = flowColumns(section.stages).find((c) => c.id === target.stage);
 	if (column?.kind === 'qkv') {
 		const stages = [column.query, column.key, column.value];
+		// the steps of Q, K and V (their breakdowns without the last step, which is the output itself)
+		const steps = stages.flatMap((s) => (s.breakdown ?? []).slice(0, -1).map((step) => stageTerm(section, step, layer, step.formula)));
 		return {
 			title: title(stages.map((s) => s.title).join(' / ')),
 			inputs: dedupe(stages.flatMap((s) => Object.values(s.inputs ?? {}).flatMap((ref) => resolve(index, ref, layer)))),
-			steps: [],
+			steps: dedupe(steps).map((term) => ({ ...term, source: null })),
 			outputs: stages.map((s) => stageTerm(section, s, layer, s.formula))
 		};
 	}
@@ -330,6 +374,9 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 		inputs: dedupe(Object.values(inputs).flatMap((ref) => resolve(index, ref, layer))),
 		steps: [],
 		outputs: [{ ...stageTerm(section, stage, layer, stage.formula), source: null }],
-		readout: section.role === 'prediction' && stage.kind === 'class_probs' ? readout(-1) : undefined
+		readout: section.role === 'prediction' && (stage.kind === 'class_probs' || stage.kind === 'quantiles') ? readout(-1) : undefined
 	};
 }
+
+export type ClassColumn = Extract<ReadoutColumn, { task: 'classification' }>;
+export type RegressionColumn = Extract<ReadoutColumn, { task: 'regression' }>;

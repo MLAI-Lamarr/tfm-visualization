@@ -3,11 +3,14 @@
 	// a status per column, the target and the excluded columns, the title, sizes and sampling
 	// options. The same rules as the repo's csv specs (#lib/datasets/csv.ts, spec.ts); errors show
 	// live, and Import is enabled once the dataset can be drawn. Opened by "Import CSV", a file
-	// dropped on the page, or "Edit" on an imported dataset.
+	// dropped on the page, or "Edit" on an imported dataset. The task is the edited dataset's, else the
+	// app's (Task picker): regression targets are numbers, with no classes.
 	import { DatasetError, isMissing, parseCsv, readHeader, strip, toNumber } from '#lib/datasets/csv.ts';
 	import { defaultOptions, optionsSpec, specOptions } from '#lib/datasets/options.ts';
 	import { importedDataset, type CsvSpec } from '#lib/datasets/spec.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
+	import type { Task } from '#lib/types.ts';
+	import { formatTarget } from '#lib/viz/target.ts';
 	import SpecOptions from './SpecOptions.svelte';
 
 	let { app }: { app: App } = $props();
@@ -30,11 +33,14 @@
 	let excluded = $state<string[]>([]);
 	let options = $state(defaultOptions());
 	let saving = $state(false);
+	let task = $state<Task>('classification');
+	const regression = $derived(task === 'regression');
 
 	$effect(() => {
 		const request = app.importing;
 		if (request && !dialog.open) {
 			reset();
+			task = request.edit?.spec.task ?? app.task;
 			if (request.edit) {
 				const { spec } = request.edit;
 				id = request.edit.id;
@@ -103,7 +109,7 @@
 	const textColumns = $derived(columns.filter((c) => c.texts > 0 && c.name !== targetName).map((c) => c.name));
 
 	const spec = $derived.by((): CsvSpec => {
-		const s: CsvSpec = { source: 'csv', title: title.trim() || fileName || 'Imported', ...optionsSpec(options) };
+		const s: CsvSpec = { source: 'csv', title: title.trim() || fileName || 'Imported', ...optionsSpec(options, task) };
 		if (target) s.target = target;
 		if (excluded.length) s.exclude = header.filter((h) => excluded.includes(h));
 		return s;
@@ -118,7 +124,7 @@
 			if (limits && dataset.feature_names.length > limits.max_features) {
 				return { error: `${dataset.feature_names.length} features: the model accepts at most ${limits.max_features}.` };
 			}
-			if (limits && dataset.class_names.length > limits.max_classes) {
+			if (limits?.max_classes !== undefined && dataset.class_names.length > limits.max_classes) {
 				return { error: `${dataset.class_names.length} classes: the model accepts at most ${limits.max_classes}.` };
 			}
 			return { dataset, error: '' };
@@ -154,12 +160,17 @@
 
 <dialog bind:this={dialog} onclose={() => (app.importing = null)} aria-labelledby="import-title" data-testid="import-dialog">
 	<header>
-		<h2 id="import-title">{id ? 'Edit imported dataset' : 'Import CSV'}</h2>
+		<h2 id="import-title">{id ? 'Edit imported dataset' : 'Import CSV'}{regression ? ' · regression' : ''}</h2>
 		<button class="close" aria-label="Close" onclick={() => dialog.close()}>✕</button>
 	</header>
 	<p class="note">
-		Numeric columns only: a column with text must be the target or excluded. Missing values: empty, NA, N/A, NaN, null,
-		?, -. The file stays in this browser.
+		{#if regression}
+			Numeric columns only, the target too: a column with text must be excluded. Missing values: empty, NA, N/A, NaN,
+			null, ?, -; rows without a target are dropped. The file stays in this browser.
+		{:else}
+			Numeric columns only: a column with text must be the target or excluded. Missing values: empty, NA, N/A, NaN, null,
+			?, -. The file stays in this browser.
+		{/if}
 	</p>
 
 	<div class="file" role="region" aria-label="CSV file" ondragover={(e) => e.preventDefault()} ondrop={drop}>
@@ -183,8 +194,8 @@
 										onchange={() => toggle(col.name)} aria-label="Use column {col.name}" />
 									{col.name}
 								</label>
-								<div class="status" class:bad={col.texts > 0 && !isTarget && !excluded.includes(col.name)}>
-									{#if isTarget}target{:else if col.texts > 0}text ✗ “{col.example}”{:else}number{/if}{col.empty
+								<div class="status" class:bad={col.texts > 0 && (regression ? isTarget : !isTarget) && !excluded.includes(col.name)}>
+									{#if isTarget}{regression && col.texts > 0 ? `target: text ✗ “${col.example}”` : 'target'}{:else if col.texts > 0}text ✗ “{col.example}”{:else}number{/if}{col.empty
 										? ` · ${col.empty} missing`
 										: ''}
 								</div>
@@ -220,15 +231,21 @@
 				<button onclick={() => (excluded = [...new Set([...excluded, ...textColumns])])}>Exclude text columns</button>
 			{/if}
 		</div>
-		<SpecOptions bind:options defaults={{ rows: result.dataset?.samples[0].rows.length, trainSize: result.dataset?.train_size }} />
+		<SpecOptions bind:options {regression} defaults={{ rows: result.dataset?.samples[0].rows.length, trainSize: result.dataset?.train_size }} />
 	{/if}
 
 	{#if result.error}<p class="error" role="alert" data-testid="import-error">{result.error}</p>{/if}
 	{#if result.dataset}
+		{@const d = result.dataset}
 		<p class="muted" data-testid="import-summary">
-			{result.dataset.feature_names.length} features · {result.dataset.class_names.length} classes ({result.dataset.class_names.join(
-				', '
-			)}) · {result.dataset.samples[0].rows.length} rows, {result.dataset.train_size} train
+			{#if regression}
+				{@const ys = d.samples[0].labels}
+				{d.feature_names.length} features · numeric target ({formatTarget(Math.min(...ys))} to {formatTarget(Math.max(...ys))})
+				· {d.samples[0].rows.length} rows, {d.train_size} train
+			{:else}
+				{d.feature_names.length} features · {d.class_names.length} classes ({d.class_names.join(', ')}) · {d.samples[0].rows.length}
+				rows, {d.train_size} train
+			{/if}
 		</p>
 	{/if}
 	<footer>

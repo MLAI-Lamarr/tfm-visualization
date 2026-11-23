@@ -168,7 +168,9 @@ COMMITTED, _ = catalog(local=False)
 
 
 def test_catalog_order():
-    assert list(COMMITTED)[0] == "iris"  # the app opens the first dataset
+    # the app opens the first dataset of the chosen task
+    assert [n for n, s in COMMITTED.items() if s.task == "classification"][0] == "iris"
+    assert [n for n, s in COMMITTED.items() if s.task == "regression"][0] == "diabetes"
     groups = [s.group for s in COMMITTED.values()]
     assert groups == sorted(groups, key=lambda g: g != "real")
 
@@ -184,4 +186,52 @@ def test_committed_preset(name):
         train = p["train_size"]
         assert len(s["rows"]) == len(s["labels"]) and 0 < train < len(s["rows"])
         assert all(len(r) == n for r in s["rows"])
-        assert set(s["labels"][:train]) == set(s["labels"][train:]) == set(range(k))
+        if p["task"] == "regression":
+            assert k == 0 and all(isinstance(v, float) and math.isfinite(v) for v in s["labels"])
+            assert len(set(s["labels"][train:])) >= 2  # R² is defined
+        else:
+            assert set(s["labels"][:train]) == set(s["labels"][train:]) == set(range(k))
+
+
+# --- regression -----------------------------------------------------------------------------------
+
+def regression(**overrides) -> dict:
+    spec = {"source": "synthetic", "task": "regression", "title": "R",
+            "features": [{"name": "x", "value": "uniform(-1, 1)"}], "label": "3 * x + normal(0, 0.1)", "samples": 3}
+    return spec | overrides
+
+
+@pytest.mark.parametrize("overrides, message", [
+    ({"classes": ["a", "b"]}, "a regression spec has no 'classes'"),
+    ({"label_noise": 0.1, "balanced": True}, "no 'balanced', 'label_noise'"),
+    ({"task": "ranking"}, "'task' must be one of"),
+    ({"rows": 10, "train_size": 9}, "at least 2 train and 2 test rows"),
+    ({"train_size": 1, "rows": 5}, "at least 2 train and 2 test rows"),
+])
+def test_regression_spec_errors(overrides, message):
+    with pytest.raises(SpecError, match=message):
+        parse_spec("r", regression(**overrides))
+
+
+def test_sklearn_dataset_task_must_match():
+    with pytest.raises(SpecError, match="'diabetes' is a regression dataset"):
+        parse_spec("d", {"source": "sklearn", "name": "diabetes", "title": "D"})
+    with pytest.raises(SpecError, match="'iris' is a classification dataset"):
+        parse_spec("d", {"source": "sklearn", "name": "iris", "title": "D", "task": "regression"})
+
+
+def test_regression_sample():
+    """The label is the target; the split takes the shuffled order's first rows - train_size as test."""
+    spec = parse_spec("r", regression(rows=20, train_size=15, missing=0.2))
+    rows, targets = draw_sample(spec, 4)
+    assert len(rows) == len(targets) == 20 and len(set(targets)) == 20
+    assert all(abs(t - 3 * r[0]) < 1 or math.isnan(r[0]) for r, t in zip(rows, targets))
+    assert any(math.isnan(r[0]) for r in rows)
+    assert draw_sample(spec, 4) == (rows, targets) and draw_sample(spec, 5)[1] != targets
+    assert spec.class_names == [] and spec.formula == "y = 3 * x + normal(0, 0.1)"
+
+
+def test_regression_label_must_be_finite():
+    spec = parse_spec("r", regression(label="log(x)"))
+    with pytest.raises(SpecError, match="the target must be a finite number"):
+        draw_sample(spec, 0)

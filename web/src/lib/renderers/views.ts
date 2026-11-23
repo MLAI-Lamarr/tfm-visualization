@@ -63,6 +63,10 @@ export function rowView(kind: Kind, t: TensorData, sel: Selection): MatrixView |
 		case 'class_probs':
 		case 'residual_add':
 			return d.length === 3 ? rowMatrix(t) : null;
+		case 'target_values': // (rows, batch): one value per row
+			return d.length === 2 ? { rows: d[0], cols: 1, get: (r) => at(t, r, 0) } : null;
+		case 'quantiles': // (rows, batch, quantiles)
+			return d.length === 3 ? rowMatrix(t) : null;
 		case 'head_vectors':
 		case 'query':
 		case 'key':
@@ -92,9 +96,11 @@ export function rowView(kind: Kind, t: TensorData, sel: Selection): MatrixView |
 	}
 }
 
-/** One row's values (null if the kind is not per row; a per-head scalar is its head's one value) */
+/** One row's values (null if the kind is not per row; a per-head scalar or vector is its head's, the
+ * same for every row) */
 export function rowValues(kind: Kind, t: TensorData, row: number, sel: Selection): number[] | null {
 	if (kind === 'head_scalars') return [at(t, 0, sel.head)];
+	if (kind === 'head_channels') return Array.from({ length: t.dims[2] }, (_, c) => at(t, 0, sel.head, c));
 	const view = rowView(kind, t, sel);
 	return view && Array.from({ length: view.cols }, (_, c) => view.get(row, c));
 }

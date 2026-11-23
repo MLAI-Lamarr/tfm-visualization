@@ -1,5 +1,6 @@
 import type { RowLine } from '#lib/state/app.svelte.ts';
 import type { Kind, Stage, TensorData } from '#lib/types.ts';
+import type { TargetScale } from '#lib/viz/target.ts';
 import { nr } from '#lib/numbering.ts';
 
 /** Where and how a stage is shown; the same for every renderer. */
@@ -36,6 +37,12 @@ export interface RenderContext {
 	setHover: (row: number | null) => void;
 	/** pin a row and open the row dialog for `stage` (flow columns only); else a click pins the row */
 	inspect?: (row: number, stage: Stage) => void;
+	/** the rows' labels: class indices, or the targets of a regression sample */
+	labels: number[];
+	/** regression: one color scale for targets and predictions */
+	target: TargetScale;
+	/** the regression decoder whose quantiles a stage outputs: its ŷ and 10% / 90% quantiles per row */
+	summary: (stage: Stage) => { pred: TensorData; lower: TensorData; upper: TensorData } | undefined;
 	/** flow column (false) or enlarged dialog (true) */
 	large: boolean;
 	/** width factor: flow columns (wider in a breakdown), or the enlarged heatmap's maximum width */

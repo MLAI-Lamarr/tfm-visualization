@@ -2,7 +2,7 @@
  * Shapes of the files scripts/publish_web.py writes to static/data/. The manifest's `structure`
  * says what the graph computes (see tfm_viz/structure.py); how it is shown is decided here, in
  * renderers/index.ts (kind -> renderer) and view.ts (section role -> presentation).
- * tests/test_structure.py checks that Kind, Slot, SectionRole, Module, LensSource and InputBinding match the Python side.
+ * tests/test_structure.py checks that Kind, Slot, SectionRole, Module, LensSource, InputBinding and Task match the Python side.
  */
 
 /** What an output tensor is (shape kinds) or how it was computed (operation kinds) */
@@ -11,6 +11,9 @@ export type Kind =
 	| 'feature_mask' // (batch, features) bool
 	| 'head_vectors' // (batch, heads, rows, dim)
 	| 'class_probs' // (rows, batch, classes)
+	| 'target_values' // (rows, batch) one number per row (regression target or prediction)
+	| 'quantiles' // (rows, batch, quantiles) a predicted distribution per row, ascending
+	| 'head_channels' // (batch, heads, dim) one vector per head (a per-channel scale)
 	| 'query' // (batch, heads, rows, dim)
 	| 'key'
 	| 'value'
@@ -39,7 +42,9 @@ export type Module = 'input' | 'compression' | 'icl' | 'output';
 /** Where a logit lens' per-layer readouts come from */
 export type LensSource = 'trained' | 'final_head';
 /** What a graph input means, i.e. how the UI fills it */
-export type InputBinding = 'features' | 'labels' | 'train_size' | 'num_classes' | 'default_layer_weights';
+export type InputBinding = 'features' | 'labels' | 'targets' | 'train_size' | 'num_classes' | 'default_layer_weights';
+/** What the model predicts */
+export type Task = 'classification' | 'regression';
 
 export interface Stage {
 	id: string;
@@ -70,18 +75,34 @@ export interface Section {
 	tokens?: { readout: number };
 }
 
-/** A class readout per layer of a per-layer section ("{layer}" in the output names) */
-export interface LogitLens {
-	section: string;
-	source: LensSource;
+/** A classification decoder's outputs: class probabilities and test accuracy (the final one also the predicted class) */
+export interface ClassOutputs {
 	probs: string;
 	accuracy: string;
 }
 
+/** A regression decoder's outputs: ŷ (the mean of the quantiles), the 10% / 90% quantiles, the sorted
+ * quantiles in target units, test R² and RMSE (the final one also the median) */
+export interface RegressionOutputs {
+	pred: string;
+	lower: string;
+	upper: string;
+	quantiles: string;
+	r2: string;
+	rmse: string;
+}
+
+/** A readout per layer of a per-layer section ("{layer}" in the output names); its keys follow the task */
+export type LogitLens = { section: string; source: LensSource } & (ClassOutputs | RegressionOutputs);
+
 export interface Structure {
+	/** absent = classification */
+	task?: Task;
 	inputs: Record<string, InputBinding>;
-	limits: { max_features: number; max_classes: number };
-	final: { probs: string; pred: string; accuracy: string };
+	/** max_classes: classifiers only */
+	limits: { max_features: number; max_classes?: number };
+	/** the final decoder's outputs, by task */
+	final: (ClassOutputs & { pred: string }) | (RegressionOutputs & { median: string });
 	logit_lens?: LogitLens;
 	/** models with one token per feature group: the outputs (batch, cells, group) original feature
 	 * index of each cell's members (-1 = unused cell) and (batch,) the number of valid cells */
@@ -116,6 +137,8 @@ export interface Dataset {
 	title: string;
 	description: string;
 	group: DatasetGroup;
+	/** classification: labels are class indices; regression: labels are the targets, class_names is [] */
+	task: Task;
 	/** the label rule of a synthetic dataset, e.g. "y = x1 + x2 > 0" */
 	formula: string | null;
 	/** the spec file it was drawn from (datasets/<name>.json) */
@@ -138,11 +161,14 @@ export interface DatasetEntry {
 	name: string;
 	title: string;
 	group: DatasetGroup;
+	task: Task;
 }
 
 export interface ModelEntry {
 	name: string;
 	title: string;
+	/** absent in an older index.json = classification */
+	task?: Task;
 }
 
 export interface Index {

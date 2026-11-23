@@ -6,13 +6,19 @@
 		width: number;
 		height: number;
 	}
+	/** the plot's scales, for marks drawn under the points (a curve) */
+	export interface PlotScales {
+		sx: (v: number) => number;
+		sy: (v: number) => number;
+	}
 </script>
 
 <script lang="ts">
 	// Rows as a scatter plot of two features, colored by class (the app's class colors), train rows
 	// filled and test rows hollow. Rows with a missing value in either feature are left out. Optional:
 	// fixed axis domains, a background drawn under the plot area (the decision regions), test rows
-	// marked as misclassified, a pinned row, a click handler and extra tooltip lines. Its own tooltip:
+	// marked as misclassified, a pinned row, a click handler and extra tooltip lines; a color and a name
+	// per row instead of the class's (regression targets), and marks under the points. Its own tooltip:
 	// the page's shared one stays under a modal dialog.
 	import type { Snippet } from 'svelte';
 	import { extent } from '#lib/regions.ts';
@@ -35,7 +41,10 @@
 		pinned = null,
 		onpick,
 		details,
-		background
+		background,
+		color: colorOf,
+		name: nameOf,
+		marks
 	}: {
 		rows: number[][];
 		labels: number[];
@@ -55,6 +64,11 @@
 		/** tooltip lines after the row's values */
 		details?: (row: number) => string[];
 		background?: Snippet<[PlotArea]>;
+		/** a row's color and name instead of its class's (e.g. a regression target) */
+		color?: (row: number) => string;
+		name?: (row: number) => string;
+		/** marks drawn over the axes, under the points */
+		marks?: Snippet<[PlotScales]>;
 	} = $props();
 
 	const PAD = { left: 44, right: 12, top: 10, bottom: 30 };
@@ -88,7 +102,7 @@
 
 <div class="scatter" style:width="{width}px" style:height="{height}px">
 	{@render background?.(area)}
-	<svg {width} {height} role="img" aria-label="Scatter plot of {featureNames[x]} and {featureNames[y]} by class">
+	<svg {width} {height} role="img" aria-label="Scatter plot of {featureNames[x]} and {featureNames[y]}">
 		<!-- axes: recessive, only their ends labeled -->
 		<line class="axis" x1={area.left} x2={area.left + area.width} y1={area.top + area.height} y2={area.top + area.height} />
 		<line class="axis" x1={area.left} x2={area.left} y1={area.top} y2={area.top + area.height} />
@@ -100,8 +114,9 @@
 		<text class="name" transform="translate(12 {area.top + area.height / 2}) rotate(-90)" text-anchor="middle">
 			{featureNames[y]}
 		</text>
+		{@render marks?.({ sx, sy })}
 		{#each points as p (p.r)}
-			{@const color = classColor(p.label, theme.dark)}
+			{@const color = colorOf ? colorOf(p.r) : classColor(p.label, theme.dark)}
 			<!-- train: filled, with a 2 px surface ring so overlapping marks stay apart (1 px larger, as
 			     the ring covers the edge); test: hollow -->
 			<circle cx={p.cx} cy={p.cy} r={p.train ? R + 1 : R} fill={p.train ? color : 'var(--surface-raised)'}
@@ -130,7 +145,7 @@
 					{#if n}<div>{name}: {n}</div>{/if}
 				{/each}
 			{:else}
-				<div class="head">{hover.train ? 'Train' : 'Test'} row {hover.r + 1} · {classNames[hover.label]}</div>
+				<div class="head">{hover.train ? 'Train' : 'Test'} row {hover.r + 1} · {nameOf ? nameOf(hover.r) : classNames[hover.label]}</div>
 			{/if}
 			<div>{featureNames[x]} = {fmt(row[x])}</div>
 			<div>{featureNames[y]} = {fmt(row[y])}</div>

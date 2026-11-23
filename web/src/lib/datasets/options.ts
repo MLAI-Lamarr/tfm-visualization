@@ -3,6 +3,7 @@
  * '' = the spec's default. `optionsSpec` turns them into spec keys, `specOptions` reads them back.
  */
 import type { SpecOptions } from '#lib/datasets/spec.ts';
+import type { Task } from '#lib/types.ts';
 
 export interface OptionValues {
 	rows: number | '';
@@ -24,15 +25,16 @@ export const defaultOptions = (): OptionValues => ({
 	missing: 0
 });
 
-/** Only what differs from the defaults, as spec keys */
-export function optionsSpec(o: OptionValues): Omit<SpecOptions, 'title'> {
-	const spec: Omit<SpecOptions, 'title'> = {};
+/** Only what differs from the defaults, as spec keys; a regression spec says its task and has no
+ * classification keys (balanced, label noise) */
+export function optionsSpec(o: OptionValues, task: Task = 'classification'): Omit<SpecOptions, 'title'> {
+	const spec: Omit<SpecOptions, 'title'> = task === 'regression' ? { task } : {};
 	if (o.rows !== '') spec.rows = o.rows;
 	if (o.trainSize !== '') spec.train_size = o.trainSize;
 	if (o.samples !== '') spec.samples = o.samples;
 	if (o.seed !== '') spec.seed = o.seed;
-	if (o.balanced) spec.balanced = true;
-	if (o.labelNoise > 0) spec.label_noise = o.labelNoise;
+	if (task === 'classification' && o.balanced) spec.balanced = true;
+	if (task === 'classification' && o.labelNoise > 0) spec.label_noise = o.labelNoise;
 	if (o.missing > 0) spec.missing = o.missing;
 	return spec;
 }

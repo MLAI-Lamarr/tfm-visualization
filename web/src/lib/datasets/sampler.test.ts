@@ -27,6 +27,7 @@ interface Golden {
 	cases: {
 		name: string;
 		spec: (CsvSpec & { file: string }) | SyntheticSpec;
+		task: 'classification' | 'regression';
 		rows: number;
 		train_size: number;
 		class_names: string[];
@@ -57,14 +58,17 @@ describe('golden samples', () => {
 			const [source, resolved] =
 				spec.source === 'csv'
 					? (() => {
-							const table = readTable(text, spec.target, spec.exclude ?? []);
-							return [tableSource(table), resolveSpec(spec, table)] as const;
+							const table = readTable(text, spec.target, spec.exclude ?? [], c.task);
+							return [tableSource(table, c.task === 'regression'), resolveSpec(spec, table)] as const;
 						})()
 					: [syntheticSpecSource(parseSynthetic(spec)), resolveSynthetic(spec)];
 			expect([resolved.rows, resolved.trainSize, source.classNames]).toEqual([c.rows, c.train_size, c.class_names]);
 			for (const sample of c.samples) {
 				const drawn = drawSample(source, resolved, sample.seed);
-				expect(drawn.labels).toEqual(sample.labels);
+				if (c.task === 'regression' && spec.source === 'synthetic') {
+					// a synthetic target is a computed value like the features: within 1e-12
+					drawn.labels.forEach((v, r) => expect(Math.abs(v - sample.labels[r])).toBeLessThanOrEqual(1e-12 * Math.max(1, Math.abs(v))));
+				} else expect(drawn.labels).toEqual(sample.labels);
 				const rows = nanToNull(drawn.rows);
 				if (spec.source === 'csv') {
 					expect(rows).toEqual(sample.rows);
@@ -108,4 +112,40 @@ it('builds a created dataset', () => {
 	expect(dataset.formula).toBe('y = (x1 > 0) xor (x2 > 0)');
 	expect(dataset.feature_names).toEqual(['x1', 'x2']);
 	expect(dataset.samples).toHaveLength(20);
+});
+
+describe('regression', () => {
+	const sine = golden.cases.find((c) => c.name === 'sine')!.spec as SyntheticSpec;
+
+	it('builds a created regression dataset', () => {
+		const dataset = createdDataset('r', sine);
+		expect(dataset.task).toBe('regression');
+		expect(dataset.class_names).toEqual([]);
+		expect(dataset.formula).toBe('y = sin(2 * x) + normal(0, 0.1)');
+		expect(new Set(dataset.samples[0].labels).size).toBe(60);
+	});
+
+	it.each([
+		[{ classes: ['a', 'b'] }, "a regression spec has no 'classes' (classification only)"],
+		[{ label_noise: 0.1, balanced: true }, "a regression spec has no 'balanced', 'label_noise' (classification only)"],
+		[{ rows: 10, train_size: 9 }, 'regression needs at least 2 train and 2 test rows'],
+		[{ task: 'ranking' }, "'task' must be one of classification, regression"]
+	])('rejects %j', (overrides, message) => {
+		expect(() => createdDataset('r', { ...sine, ...overrides } as SyntheticSpec)).toThrow(message);
+	});
+
+	it('requires a finite target', () => {
+		expect(() => createdDataset('r', { ...sine, label: 'log(x)' })).toThrow('the target must be a finite number');
+	});
+
+	it('imports a csv with a numeric target, defaults rows − 10', () => {
+		const dataset = importedDataset(
+			'p',
+			{ source: 'csv', title: 'P', task: 'regression', target: 'body_mass_g', exclude: ['species', 'island', 'sex'] },
+			text
+		);
+		expect([dataset.task, dataset.train_size, dataset.samples[0].rows.length, dataset.class_names]).toEqual(['regression', 50, 60, []]);
+		const tiny = 'x,y\n' + [...Array(11).keys()].map((i) => `${i},${i / 2}`).join('\n');
+		expect(() => importedDataset('t', { source: 'csv', title: 'T', task: 'regression' }, tiny)).toThrow('need at least 12');
+	});
 });

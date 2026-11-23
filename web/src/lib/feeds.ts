@@ -6,7 +6,7 @@ import type { InputBinding, Manifest, TensorData, Tensors } from '#lib/types.ts'
 
 export interface InputValues {
 	features: number[][]; // rows x features, NaN = missing
-	labels: number[]; // class index per row, -1 = unknown
+	labels: number[]; // class index per row, -1 = unknown; regression: the target per row, NaN = unknown
 	trainSize: number;
 	numClasses: number;
 }
@@ -21,6 +21,7 @@ function bound(binding: InputBinding, manifest: Manifest, input: InputValues): T
 				data: Float32Array.from(input.features.flat())
 			};
 		case 'labels':
+		case 'targets':
 			return { type: 'float32', dims: [rows, 1], data: Float32Array.from(input.labels) };
 		case 'train_size':
 			return { type: 'int64', dims: [], data: BigInt64Array.of(BigInt(input.trainSize)) };

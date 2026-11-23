@@ -1,7 +1,7 @@
 """Golden samples for the TypeScript dataset code (web/src/lib/datasets/*.test.ts), drawn by the
-Python reference: PRNG draws, csv specs over datasets/penguins.csv with every option, and synthetic
-specs (the built-in ones from datasets/ plus SYNTHETIC: derived features, random draws inside
-expressions, every option).
+Python reference: PRNG draws, csv specs over datasets/penguins.csv with every option (classification
+and regression), and synthetic specs (the built-in ones from datasets/ plus SYNTHETIC: derived features,
+random draws inside expressions, every option, a regression target).
 
     uv run python scripts/make_dataset_golden.py
 
@@ -26,6 +26,9 @@ CASES = {
     "missing": {"missing": 0.2, "rows": 30, "train_size": 20},
     "all": {"balanced": True, "label_noise": 0.1, "missing": 0.1, "rows": 36, "train_size": 24, "seed": 4294967295 - 2},
     "target_last": {"target": "year", "exclude": ["species", "island", "sex"]},
+    "regression": {"task": "regression", "target": "body_mass_g", "exclude": ["species", "island", "sex"]},
+    "regression_missing": {"task": "regression", "target": "flipper_length_mm", "exclude": ["species", "island", "sex"],
+                           "missing": 0.15, "rows": 40, "train_size": 28, "seed": 3},
 }
 SYNTHETIC = {
     "derived": {"source": "synthetic", "title": "Derived",
@@ -36,8 +39,11 @@ SYNTHETIC = {
     "balanced": {"source": "synthetic", "title": "Balanced",
                  "features": [{"name": "x1", "value": "uniform(-1, 1)"}, {"name": "x2", "value": "exp(uniform(-2, 1))"}],
                  "label": "x1 > 0.6 or x2 > 2.5", "classes": ["no", "yes"], "balanced": True, "rows": 40, "train_size": 30},
+    "regression_derived": {"source": "synthetic", "task": "regression", "title": "Regression",
+                           "features": [{"name": "a", "value": "normal(0, 1)"}, {"name": "b", "value": "a ^ 2 + uniform(0, 1)"}],
+                           "label": "exp(a / 2) - b + normal(0, 0.2)", "missing": 0.1, "rows": 30, "train_size": 20, "seed": 5},
 }
-BUILT_IN = ["linear", "xor", "circle", "int_sum"]
+BUILT_IN = ["linear", "xor", "circle", "int_sum", "sine", "linear_reg"]
 SEEDS = 3
 
 
@@ -65,7 +71,7 @@ def golden() -> dict:
         for s in range(spec.seed, spec.seed + SEEDS):
             rows, labels = draw_sample(spec, s)
             samples.append({"seed": s, "rows": [[cell(v) for v in r] for r in rows], "labels": labels})
-        cases.append({"name": name, "spec": raw, "rows": spec.rows, "train_size": spec.train_size,
+        cases.append({"name": name, "spec": raw, "task": spec.task, "rows": spec.rows, "train_size": spec.train_size,
                       "class_names": spec.class_names, "samples": samples})
     return {"about": __doc__.split("\n\n")[0], "csv": CSV, "prng": prng, "cases": cases}
 

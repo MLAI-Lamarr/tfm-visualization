@@ -1,0 +1,10 @@
+{
+  "source": "synthetic",
+  "task": "regression",
+  "title": "Sine: sin(2x) + noise",
+  "description": "One uniform feature; the target is a sine wave plus Gaussian noise (sd 0.1).",
+  "features": [
+    {"name": "x", "value": "uniform(-3, 3)"}
+  ],
+  "label": "sin(2 * x) + normal(0, 0.1)"
+}

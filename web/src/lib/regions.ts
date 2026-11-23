@@ -74,3 +74,15 @@ export function gridRows(
 	}
 	return rows;
 }
+
+/** points along the x axis of the one-feature regression plot (one background run) */
+export const LINE_RES = REGION_CHUNK;
+
+/** Points along one feature as input rows (the others from the slice): the regression curve */
+export function lineRows(slice: number[], x: number, xDomain: [number, number], res = LINE_RES): number[][] {
+	return Array.from({ length: res }, (_, i) => {
+		const row = [...slice];
+		row[x] = gridCenter(xDomain, i, res);
+		return row;
+	});
+}

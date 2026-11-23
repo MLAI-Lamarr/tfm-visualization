@@ -31,7 +31,7 @@
 		}
 	}
 	const groups = $derived(
-		GROUPS.map((g) => ({ ...g, entries: app.datasets.filter((d) => d.group === g.group) })).filter((g) => g.entries.length)
+		GROUPS.map((g) => ({ ...g, entries: app.taskDatasets.filter((d) => d.group === g.group) })).filter((g) => g.entries.length)
 	);
 	// the synthetic features' definitions, e.g. "x1 = uniform(-1, 1)", as the formula's tooltip
 	const definitions = $derived(
@@ -62,8 +62,10 @@
 		<button onclick={remove}>Remove</button>
 	{/if}
 	<button onclick={() => app.resample()}>Resample</button>
-	<button onclick={() => (app.plotting = true)} disabled={dataset.feature_names.length < 2} data-testid="plot"
-		title={dataset.feature_names.length < 2 ? 'The plot needs at least two features' : 'The rows and the decision regions in a plot of two features'}>
+	<button onclick={() => (app.plotting = true)} disabled={dataset.task !== 'regression' && dataset.feature_names.length < 2}
+		data-testid="plot"
+		title={dataset.task === 'regression' ? 'The rows over the predicted target (a curve for one feature)'
+			: dataset.feature_names.length < 2 ? 'The plot needs at least two features' : 'The rows and the decision regions in a plot of two features'}>
 		Plot
 	</button>
 	<span class="muted" data-testid="sample">sample {app.sample + 1} / {dataset.samples.length}</span>

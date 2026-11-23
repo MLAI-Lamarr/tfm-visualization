@@ -8,6 +8,7 @@ interface Case {
 	text: string;
 	target?: string;
 	exclude?: string[];
+	task?: 'classification' | 'regression';
 	expect:
 		| { error: Record<string, string | number> }
 		| { feature_names: string[]; class_names: string[]; features: (number | null)[][]; labels: number[]; dropped: number };
@@ -18,7 +19,7 @@ const { cases } = readJson<{ cases: Case[] }>('tests/fixtures/csv_cases.json');
 describe('shared CSV cases', () => {
 	for (const c of cases) {
 		it(c.name, () => {
-			const read = () => readTable(c.text, c.target, c.exclude ?? []);
+			const read = () => readTable(c.text, c.target, c.exclude ?? [], c.task);
 			if ('error' in c.expect) {
 				const { code, ...params } = c.expect.error;
 				let error: unknown;

@@ -1,0 +1,15 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tfm_tabicl_v2"
+version = "0.1.0"
+description = "Trimmed TabICLv2 inference path with hook points (modified from https://github.com/soda-inria/tabicl)"
+license = "BSD-3-Clause"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+dependencies = ["torch>=2.6"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["tfm_tabicl_v2"]

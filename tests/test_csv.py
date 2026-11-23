@@ -20,12 +20,12 @@ def test_shared_case(case):
     expect = case["expect"]
     if "error" in expect:
         with pytest.raises(CsvError) as info:
-            read_table(text, case.get("target"), case.get("exclude", []))
+            read_table(text, case.get("target"), case.get("exclude", []), case.get("task", "classification"))
         error = dict(expect["error"])
         assert info.value.code == error.pop("code"), str(info.value)
         assert {k: info.value.params.get(k) for k in error} == error, str(info.value)
         return
-    table = read_table(text, case.get("target"), case.get("exclude", []))
+    table = read_table(text, case.get("target"), case.get("exclude", []), case.get("task", "classification"))
     assert table.feature_names == expect["feature_names"]
     assert table.class_names == expect["class_names"]
     assert [[None if math.isnan(v) else v for v in row] for row in table.features.tolist()] == expect["features"]
@@ -104,3 +104,22 @@ def test_python_draws_the_golden_samples():
             rows, labels = draw_sample(spec, sample["seed"])
             assert [[None if math.isnan(v) else v for v in r] for r in rows] == sample["rows"], case["name"]
             assert labels == sample["labels"], case["name"]
+
+
+def target_csv(n: int) -> str:
+    return "x,y\n" + "".join(f"{i},{i * 0.5}\n" for i in range(n))
+
+
+def test_csv_regression_sizes():
+    """Regression: rows default to min(60, usable rows), train_size to rows - 10; no class rules."""
+    spec = csv_spec(target_csv(300), task="regression")
+    assert (spec.rows, spec.train_size, spec.class_names, spec.task) == (60, 50, [], "regression")
+    assert csv_spec(target_csv(12), task="regression").train_size == 2
+    with pytest.raises(CsvError) as info:
+        csv_spec(target_csv(11), task="regression")
+    assert info.value.code == "too_few_rows" and "need at least 12" in str(info.value)
+    with pytest.raises(CsvError) as info:
+        csv_spec(rows_csv(30), task="regression")  # text target
+    assert info.value.code == "text_in_target"
+    rows, targets = draw_sample(csv_spec(target_csv(300), task="regression"), 0)
+    assert all(t == r[0] * 0.5 for r, t in zip(rows, targets))

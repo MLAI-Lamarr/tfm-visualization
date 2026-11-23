@@ -13,7 +13,7 @@
 	import { PER_CELL, PER_HEAD, PER_TOKEN } from '#lib/renderers/index.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import type { Section, Stage } from '#lib/types.ts';
-	import { cellLabel, headCount, layerCount, residualInput, shapeKind, tokenLabel } from '#lib/structure.ts';
+	import { cellLabel, headCount, layerCount, residualInput, sectionHeading, shapeKind, tokenLabel } from '#lib/structure.ts';
 	import { SECTION_VIEW } from '#lib/view.ts';
 	import LogitLensColumn from './LogitLensColumn.svelte';
 	import QkvColumn from './QkvColumn.svelte';
@@ -105,7 +105,7 @@
 				onclick={() => (app.collapsed[section.id] = !collapsed)}
 			>{collapsed ? '▸' : '▾'}</button>
 		{/if}
-		<h2>{section.title}{section.per_layer ? ` ${nr(app.layerOf(section))}` : ''}</h2>
+		<h2>{sectionHeading(section, app.layerOf(section))}</h2>
 		{#if section.per_layer}
 			<div class="pager">
 				<button aria-label="Previous layer" disabled={app.layerOf(section) === 0}

@@ -18,7 +18,7 @@ from tfm_viz import WEIGHTS_DIR
 from tfm_viz.data import sample_task
 from tfm_viz.exporters.base import ExportSpec, Hook, HookCapture, dynamic_axes_from, take
 from tfm_viz.exporters.readout import READOUT_SUFFIXES, readouts
-from tfm_viz.structure import SECTION_INPUT, attention_stages, stage
+from tfm_viz.structure import MAX_FEATURES, SECTION_INPUT, attention_stages, stage
 
 CHECKPOINT = WEIGHTS_DIR / "kumo_tabular" / "classifier.pt"
 CONFIG = CONFIGS["small"]
@@ -27,7 +27,6 @@ ENCODER_HEADS = CONFIG["num_embedding_heads"]
 ICL_LAYERS = CONFIG["num_icl_layers"]
 ICL_HEADS = CONFIG["num_icl_heads"]
 READOUT_TOKENS = CONFIG["num_readout_tokens"]
-MAX_FEATURES = 12  # bounds the per-cell encoder outputs (about 120 MB per run at 100 rows)
 MAX_CLASSES = 10
 SOFTMAX_TEMPERATURE = 1.0  # upstream's Softmax() default
 
@@ -202,6 +201,7 @@ def structure() -> dict:
     col, row = "Column attention", "Row attention"
     enc = "encoder_{layer}"
     return {
+        "task": "classification",
         "inputs": {"x": "features", "y": "labels", "train_size": "train_size", "num_classes": "num_classes"},
         "limits": {"max_features": MAX_FEATURES, "max_classes": MAX_CLASSES},
         "final": {"probs": "final_probs", "pred": "final_pred", "accuracy": "final_accuracy"},

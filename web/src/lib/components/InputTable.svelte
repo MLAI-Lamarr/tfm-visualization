@@ -10,6 +10,7 @@
 	import { tick } from 'svelte';
 	import { classColor } from '#lib/viz/colors.ts';
 	import { theme } from '#lib/viz/theme.svelte.ts';
+	import { formatTarget } from '#lib/viz/target.ts';
 
 	let { app }: { app: App } = $props();
 
@@ -21,6 +22,16 @@
 	const columns = $derived(features.length + (hidden > 0 ? 1 : 0) + 4);
 	// Predictions only while they belong to the shown input
 	const pred = $derived(app.stale ? undefined : app.result?.outputs[app.manifest!.structure.final.pred]);
+	// regression: y and ŷ are numbers on one color scale, ŷ's tooltip gives its 10–90% interval
+	const regression = $derived(dataset.task === 'regression');
+	const final = $derived(app.manifest?.structure.final);
+	const interval = $derived(
+		regression && pred && final && 'lower' in final
+			? { lower: app.result!.outputs[final.lower], upper: app.result!.outputs[final.upper] }
+			: undefined
+	);
+	const intervalNote = (r: number) =>
+		interval ? `ŷ = ${formatTarget(at(pred!, r, 0))}, 10–90% interval [${formatTarget(at(interval.lower, r, 0))}, ${formatTarget(at(interval.upper, r, 0))}]` : '';
 	const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 4, useGrouping: false });
 	const format = (v: number) => (Number.isNaN(v) ? '–' : number.format(v));
 
@@ -102,7 +113,7 @@
 								aria-label="Train/test split"
 								title="Drag to move the split. Every class keeps at least one train row."
 								aria-valuemin={app.minTrainSize}
-								aria-valuemax={app.rows.length - 1}
+								aria-valuemax={app.rows.length - (app.dataset?.task === 'regression' ? 2 : 1)}
 								aria-valuenow={app.trainSize}
 								aria-valuetext={`${app.trainSize} train rows, ${app.rows.length - app.trainSize} test rows`}
 								onpointerdown={startDrag}
@@ -127,6 +138,17 @@
 					</td>
 					{#each features as c}<td class="num">{format(app.rows[r][c])}</td>{/each}
 					{#if hidden > 0 && !app.expandedFeatures}<td class="more muted">…</td>{:else if hidden > 0}<td></td>{/if}
+					{#if regression}
+						<td class="label target" class:muted={r >= app.trainSize} title={r >= app.trainSize ? 'Only used for R² and RMSE' : ''}>
+							<span class="swatch" style:background={app.targetScale.color(app.labels[r], theme.dark)}></span>{formatTarget(app.labels[r])}
+						</td>
+						<td class="label pred target" title={pred && r >= app.result!.trainSize && r < app.result!.rows ? intervalNote(r) : ''}>
+							{#if pred && r >= app.result!.trainSize && r < app.result!.rows}
+								{@const v = at(pred, r, 0)}
+								<span class="swatch" style:background={app.targetScale.color(v, theme.dark)}></span>{formatTarget(v)}
+							{/if}
+						</td>
+					{:else}
 					<td class="label" class:muted={r >= app.trainSize} title={r >= app.trainSize ? 'Only used for the accuracy' : ''}>
 						<span class="swatch" style:background={classColor(app.labels[r], theme.dark)}></span>{dataset.class_names[app.labels[r]]}
 					</td>
@@ -136,8 +158,9 @@
 							<span class="swatch" style:background={classColor(k, theme.dark)}></span>{dataset.class_names[k]}
 						{/if}
 					</td>
+					{/if}
 					<td class="check">
-						{#if pred && r >= app.result!.trainSize && r < app.result!.rows && at(pred, r, 0) !== app.labels[r]}
+						{#if !regression && pred && r >= app.result!.trainSize && r < app.result!.rows && at(pred, r, 0) !== app.labels[r]}
 							<span class="wrong" title="Wrong prediction" aria-label="wrong prediction">✗</span>
 						{/if}
 					</td>
@@ -150,6 +173,9 @@
 <style>
 	.muted {
 		color: var(--muted);
+	}
+	.target {
+		font-variant-numeric: tabular-nums;
 	}
 	table {
 		border-collapse: collapse;
