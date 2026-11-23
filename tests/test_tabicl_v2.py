@@ -467,3 +467,161 @@ def test_onnx_matches_torch_with_dropped_columns(onnx_sessions, graphs, variant,
 def assert_onnx_matches_torch(session, graph, inputs: dict[str, torch.Tensor]) -> None:
     onnx_parity.assert_onnx_matches_torch(session, graph, graph.variant.output_names, inputs, atol=ONNX_ATOL,
                                           rtol=ONNX_RTOL, probs_atol=ATOL)
+
+
+# --- claims of the paper (arXiv 2602.11139; docs/tabicl_v2_paper_check.md) ------------------------------
+
+@pytest.fixture(scope="module")
+def claim_out(graphs) -> dict[str, dict[str, np.ndarray]]:
+    """The graph on iris (classifier) and diabetes (regressor)."""
+    return {v: run_graph(graphs[v], graph_inputs(v, "iris" if v == "classifier" else "diabetes")) for v in VARIANTS}
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_claim_sizes(models, variant):
+    """Table A.1 and Sec. 7 (the official checkpoint has 8 heads): TFcol 3 ISAB blocks, 128 inducing vectors,
+    d = 128, 8 heads; TFrow 3 blocks, d = 128, 8 heads, 4 [CLS]; TFicl 12 layers, d = 512, 8 heads; FFN 2×;
+    prediction head a 2-layer MLP with hidden 1024 and 10 logits / 999 quantiles; "around 28M parameters"."""
+    m = models[variant]
+    col, row, icl = m.col_embedder.tf_col.blocks, m.row_interactor, m.icl_predictor
+    assert len(col) == 3 and col[0].ind_vectors.shape == (128, 128)
+    assert col[0].multihead_attn1.attn.num_heads == col[0].multihead_attn2.attn.num_heads == 8
+    assert len(row.tf_row.blocks) == 3 and row.cls_tokens.shape == (4, 128) and row.tf_row.blocks[0].attn.num_heads == 8
+    assert len(icl.tf_icl.blocks) == 12 and icl.tf_icl.blocks[0].attn.num_heads == 8
+    for block in (col[0].multihead_attn1, row.tf_row.blocks[0], icl.tf_icl.blocks[0]):
+        assert block.linear1.out_features == 2 * block.linear1.in_features
+    assert icl.tf_icl.blocks[0].linear1.in_features == 512
+    hidden, out = icl.decoder[0], icl.decoder[2]
+    assert (hidden.in_features, hidden.out_features) == (512, 1024)
+    assert out.out_features == (10 if variant == "classifier" else 999)
+    assert 27e6 < sum(p.numel() for p in m.parameters()) < 29e6
+
+
+def test_claim_feature_groups(models, claim_out):
+    """Sec. 3: "the j-th group contains columns at positions (j, j+1, j+3) mod m", each through one shared
+    Lin: R³ → R^d. The code numbers the cells from j = c + 1 (cell c = features c+1, c+2, c+4): the same m
+    groups, in the paper's member order, shifted by one cell."""
+    m = int(claim_out["classifier"]["preprocess_num_columns"][0])
+    groups = claim_out["classifier"]["embedding_cell_features"][0, :m]
+    paper = {tuple((j + s) % m for s in (0, 1, 3)) for j in range(m)}
+    assert {tuple(g) for g in groups} == paper
+    np.testing.assert_array_equal(groups[0], [(1 + s) % m for s in (0, 1, 3)])
+    assert models["classifier"].col_embedder.in_linear.in_features == 3
+
+
+def test_claim_no_repeated_pairs_from_seven_columns(models):
+    """Sec. 3: "for tables with at least 7 columns, no pair of columns appears together in more than one
+    group" (up to the app's 12 features); with 6 columns some pair repeats."""
+    embedder = models["classifier"].col_embedder
+
+    def pairs(m: int) -> list[frozenset]:
+        index = embedder.index(torch.tensor([m]), torch.zeros(1, 1, m))[0].tolist()
+        return [frozenset((a, b)) for group in index for i, a in enumerate(group) for b in group[i + 1:]]
+
+    for m in range(7, 13):
+        assert len(set(pairs(m))) == len(pairs(m)) == 3 * m
+    assert len(set(pairs(6))) < len(pairs(6))
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_claim_target_embedding_on_train_rows(claim_out, variant):
+    """Sec. 3: "E2[i,j] = E1[i,j] + Embed_TAE(y_i)" for training rows, added "to all features"; Embed_TAE is
+    "a linear layer for regression or a learnable lookup table for classification"; the ICL stage adds its
+    own target embedding to the training rows' vectors (Sec. A.4)."""
+    out = claim_out[variant]
+    t = int(train_size(variant, "iris" if variant == "classifier" else "diabetes"))
+    cells = out["embedding_cells"] - out["embedding_cell_tokens"]  # (rows, batch, cells, E)
+    rows = out["icl_input"] - out["row_embedding"]  # (rows, batch, 512)
+    assert np.abs(cells[t:]).max() == 0 and np.abs(rows[t:]).max() == 0
+    m = int(out["preprocess_num_columns"][0])
+    close(cells[:t, :, :m], np.broadcast_to(cells[:t, :, :1], cells[:t, :, :m].shape), atol=1e-5)  # every feature
+    for label in (cells[:t, 0, 0], rows[:t, 0]):
+        if variant == "classifier":
+            y = ref(variant, "iris", "y")[0, :t].astype(int)
+            for k in np.unique(y):  # one vector per class
+                close(label[y == k], np.broadcast_to(label[y == k][:1], label[y == k].shape), atol=1e-5)
+            assert len(np.unique(y)) == 3 and np.abs(label[y == 0][0] - label[y == 1][0]).max() > 0.1
+        else:  # affine in the standardized target: label = ỹ w + b
+            y = out["preprocess_target"][:t, 0]
+            design = np.stack([y, np.ones_like(y)], -1)
+            fit = design @ np.linalg.lstsq(design, label, rcond=None)[0]
+            close(fit, label, atol=1e-4)
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_claim_qassmax(graphs, models, variant):
+    """Sec. 3: "q̃ = q · MLP_base(log n) · (1 + tanh(MLP_gate(q)))" with n the size of the training set,
+    MLP_base: R → R^(H × d_head) and MLP_gate: R^d_head → R^d_head, two-layer MLPs with 64 hidden neurons;
+    the gate is bounded in (0, 2); applied in TFicl and where TFcol's inducing points aggregate the rows,
+    not in TFrow and not in the rows-over-points step."""
+    model, graph = models[variant], graphs[variant]
+    a = run_graph(graph, VARIANT[variant].sample_inputs(rows=60, train_size=50))
+    b = run_graph(graph, VARIANT[variant].sample_inputs(rows=60, train_size=20))
+    for l in (0, 11):
+        ssmax = model.icl_predictor.tf_icl.blocks[l].attn.ssmax_layer
+        with torch.no_grad():
+            close(a[f"layer_{l}_attn_q_base"][0], ssmax.base(torch.tensor(50))[:, 0].numpy(), atol=1e-6)
+            close(b[f"layer_{l}_attn_q_base"][0], ssmax.base(torch.tensor(20))[:, 0].numpy(), atol=1e-6)
+        assert np.abs(a[f"layer_{l}_attn_q_base"] - b[f"layer_{l}_attn_q_base"]).max() > 1e-3  # depends on n
+        mod = a[f"layer_{l}_attn_q_mod"]
+        assert mod.min() > 0 and mod.max() < 2
+        close(a[f"layer_{l}_attn_q"], a[f"layer_{l}_attn_q_proj"] * a[f"layer_{l}_attn_q_base"][:, :, None] * mod,
+              atol=1e-5 + 1e-6 * float(np.abs(a[f"layer_{l}_attn_q"]).max()))
+        assert ssmax.base_mlp[0].out_features == ssmax.query_mlp[0].out_features == 64
+        assert ssmax.base_mlp[2].out_features == 8 * 64 and ssmax.query_mlp[2].out_features == 64
+    for block in model.col_embedder.tf_col.blocks:
+        assert block.multihead_attn1.attn.ssmax_layer is not None
+        assert block.multihead_attn2.attn.ssmax_layer is None
+    assert all(block.attn.ssmax_layer is None for block in model.row_interactor.tf_row.blocks)
+    names = graph.variant.output_names
+    assert "columns_0_inducing_q_base" in names and not any(n.startswith("rows_") and "q_base" in n for n in names)
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_claim_row_interaction(claim_out, models, variant):
+    """App. A.2 / H.1: 4 [CLS] tokens prepended to each row, TFrow with RoPE, only the [CLS] tokens are queries
+    in the last block, and their outputs are concatenated into a 4d = 512 row embedding (after the output
+    LayerNorm of the code)."""
+    out, row = claim_out[variant], models[variant].row_interactor
+    m = int(out["preprocess_num_columns"][0])
+    assert out["rows_0_probs"].shape[-2:] == (4 + m, 4 + m)  # every token is a query
+    assert out["rows_2_probs"].shape[-2:] == (4, 4 + m)  # the last block: CLS queries only
+    assert row.tf_row.rope is not None
+    with torch.no_grad():
+        cls = row.out_ln(torch.from_numpy(out["rows_2_output"][:, 0, :4])).flatten(-2).numpy()
+    close(out["row_embedding"][:, 0], cls, atol=1e-5)
+    assert out["row_embedding"].shape[-1] == 512
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_claim_test_rows_attend_to_train_rows(claim_out, variant):
+    """Sec. 3: "test samples attend to training samples for prediction" (every ICL layer), and in TFcol the
+    inducing points aggregate the training rows only."""
+    out = claim_out[variant]
+    t = int(train_size(variant, "iris" if variant == "classifier" else "diabetes"))
+    for l in range(ICL_LAYERS):
+        assert (out[f"layer_{l}_attn_probs"][..., t:] == 0).all()
+        close(out[f"layer_{l}_attn_probs"].sum(-1), np.ones(out[f"layer_{l}_attn_probs"].shape[:-1]), atol=1e-5)
+    assert (out["columns_0_inducing_probs"][..., t:] == 0).all()
+
+
+def test_claim_quantile_regression(claim_out):
+    """Sec. 3: "predicts 999 quantiles at probability levels α ∈ {0.001, …, 0.999}", monotone by sorting
+    (the default), and "for point estimation we simply average the predicted quantiles". The app's median
+    and 10–90% interval are the quantiles at α = 0.5, 0.1 and 0.9."""
+    out = claim_out["regressor"]
+    q = out["final_quantiles"]
+    assert q.shape[-1] == 999 and (np.diff(q, axis=-1) >= 0).all()
+    close(out["final_mean"], q.mean(-1), atol=1e-3)
+    alpha = np.arange(1, 1000) / 1000
+    for name, level in (("final_median", 0.5), ("final_lower", 0.1), ("final_upper", 0.9)):
+        np.testing.assert_array_equal(out[name], q[..., np.argmin(np.abs(alpha - level))])
+
+
+def test_claim_norms(models):
+    """Sec. A.4 / Table A.1: pre-norm LayerNorm everywhere, with bias for classification and without
+    ("bias-free") for regression."""
+    for variant, bias in (("classifier", True), ("regressor", False)):
+        norms = [mod for mod in models[variant].modules() if isinstance(mod, torch.nn.LayerNorm)]
+        assert len(norms) > 30 and all((n.bias is not None) == bias for n in norms)
+        assert all(n.weight is not None for n in norms)
