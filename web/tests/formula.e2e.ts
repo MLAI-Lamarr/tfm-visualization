@@ -44,19 +44,34 @@ test('creates, edits and removes a dataset from formulas', async ({ page }) => {
 	await dialog.getByLabel('Feature 1 to').fill('0');
 	await expect(dialog.getByTestId('feature-error')).toContainText('from must be ≤ to');
 
-	await dialog.getByLabel('Start from').selectOption('xor');
+	const templates = dialog.getByRole('group', { name: 'Start from' });
+	await templates.getByRole('button', { name: 'XOR', exact: true }).click();
+	await expect(templates.getByRole('button', { name: 'XOR', exact: true })).toHaveAttribute('aria-pressed', 'true');
 	await expect(dialog.getByLabel('Label', { exact: true })).toHaveValue('(x1 > 0) xor (x2 > 0)');
 	await expect(dialog.getByLabel('Title')).toHaveValue('XOR (copy)');
 	const create = dialog.getByRole('button', { name: 'Create' });
+	await expect(dialog.getByTestId('formula-summary')).toHaveText(/2 features · 2 classes · 60 rows/);
 
-	// errors per field; Create waits until every formula is valid
+	// errors per field, not passed on to the label; the preview keeps the last valid dataset, dimmed;
+	// Create waits until every formula is valid
 	await dialog.getByLabel('Feature 2 distribution').selectOption('formula');
 	await expect(dialog.getByLabel('Feature 2 expression')).toHaveValue('uniform(-1, 1)');
 	await dialog.getByLabel('Feature 2 expression').fill('x3 + 1');
 	await expect(dialog.getByTestId('feature-error')).toContainText("unknown name 'x3'");
+	await expect(dialog.getByTestId('label-error')).toHaveCount(0);
+	await expect(dialog.getByTestId('preview-stale')).toBeVisible();
+	await expect(dialog.getByTestId('formula-summary')).toHaveText('1 field needs a fix');
 	await expect(create).toBeDisabled();
-	await dialog.getByLabel('Feature 2 expression').fill('uniform(-1, 1)');
+	// the insert bar writes at the caret and offers only the features above
+	const expr2 = dialog.getByLabel('Feature 2 expression');
+	await expr2.fill('');
+	const bar = dialog.getByTestId('insert-bar');
+	await expect(bar.getByRole('button', { name: 'x2', exact: true })).toHaveCount(0);
+	await bar.getByRole('button', { name: 'uniform', exact: true }).click();
+	await expect(expr2).toHaveValue('uniform(-1, 1)');
+	await expect(expr2).toBeFocused();
 	await expect(dialog.getByTestId('feature-error')).toHaveCount(0);
+	await expect(dialog.getByTestId('preview-stale')).toHaveCount(0);
 	await dialog.getByLabel('Label', { exact: true }).fill('x1 + x2');
 	await expect(dialog.getByTestId('label-error')).toContainText('must be a class index');
 	await expect(create).toBeDisabled();
