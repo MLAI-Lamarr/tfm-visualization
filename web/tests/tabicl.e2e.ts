@@ -92,7 +92,7 @@ test('regression: switching the task, numbers in the table, intervals, R² and t
 	await expect(options(page, 'model')).toHaveText(['TabICLv2']);
 	await expect(page.getByTestId('model')).toHaveValue('tabicl_v2_regressor');
 	await expect(page.getByTestId('dataset')).toHaveValue('diabetes');
-	await expect(page.getByTestId('plot')).toBeDisabled();
+	await expect(page.getByTestId('plot')).toBeEnabled();
 
 	// y and ŷ are numbers; train rows have no ŷ
 	const testRow = page.locator('tbody tr.test').first();

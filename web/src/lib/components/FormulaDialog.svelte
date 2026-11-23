@@ -9,7 +9,8 @@
 	// use, operators and functions. Each field shows only its own error (a feature with an error
 	// still counts as defined for the fields below it); the preview draws the dataset as a scatter
 	// plot and keeps the last valid one, dimmed, while there are errors. Opened by "New dataset" or
-	// "Edit" on a created dataset.
+	// "Edit" on a created dataset. The task is the edited dataset's, else the app's (Task picker): a
+	// regression label is any number (the target), with no classes, and the templates are the task's.
 	import { tick, untrack } from 'svelte';
 	import { loadDataset } from '#lib/data.ts';
 	import { DatasetError } from '#lib/datasets/csv.ts';
@@ -31,7 +32,7 @@
 		type SyntheticSpec
 	} from '#lib/datasets/spec.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
-	import type { Dataset } from '#lib/types.ts';
+	import type { Dataset, Task } from '#lib/types.ts';
 	import { classColor } from '#lib/viz/colors.ts';
 	import MiniScatter from '#lib/viz/MiniScatter.svelte';
 	import { theme } from '#lib/viz/theme.svelte.ts';
@@ -41,13 +42,15 @@
 	let { app }: { app: App } = $props();
 
 	const EMPTY = '';
-	const DEFAULT_TEMPLATE = 'linear';
+	const DEFAULT_TEMPLATE: Record<Task, string> = { classification: 'linear', regression: 'linear_reg' };
 	const LABEL = 'label';
 
 	let dialog: HTMLDialogElement;
 	let id = $state('');
 	let created = $state(0);
 	let template = $state(EMPTY);
+	let task = $state<Task>('classification');
+	const regression = $derived(task === 'regression');
 	let title = $state('');
 	let nextKey = 0;
 	/** a feature as edited: a distribution (kind, a, b; null = an empty field) or a formula (value) */
@@ -80,7 +83,7 @@
 	/** the published templates, loaded once for their thumbnails */
 	let loaded = $state.raw<Record<string, Dataset>>({});
 
-	const templates = $derived(app.datasets.filter((d) => d.group === 'synthetic'));
+	const templates = $derived(app.datasets.filter((d) => d.group === 'synthetic' && d.task === task));
 
 	$effect(() => {
 		const request = app.creating;
@@ -90,6 +93,7 @@
 			active = LABEL;
 			x = 0;
 			y = 1;
+			task = request.edit?.spec.task ?? app.task;
 			if (request.edit) {
 				id = request.edit.id;
 				created = request.edit.created;
@@ -98,7 +102,7 @@
 			} else {
 				id = '';
 				created = 0;
-				const start = templates.find((t) => t.name === DEFAULT_TEMPLATE) ?? templates[0];
+				const start = templates.find((t) => t.name === DEFAULT_TEMPLATE[task]) ?? templates[0];
 				void pick(start?.name ?? EMPTY);
 				for (const t of templates) void load(t.name).catch(() => {});
 			}
@@ -170,8 +174,7 @@
 					{ name: 'x1', value: 'uniform(-1, 1)' },
 					{ name: 'x2', value: 'uniform(-1, 1)' }
 				],
-				label: '',
-				classes: []
+				label: ''
 			});
 			return;
 		}
@@ -222,7 +225,10 @@
 	/** the label without a leading "y =" (the form writes it already) */
 	const labelValue = $derived(label.replace(/^\s*y\s*=(?!=)/, ''));
 	const labelParsed = $derived.by(() => {
-		if (!labelValue.trim()) return { expression: null, error: 'write the label: its value is the class index (true = 1, false = 0)' };
+		if (!labelValue.trim()) {
+			const what = regression ? 'its value is the target, a number' : 'its value is the class index (true = 1, false = 0)';
+			return { expression: null, error: `write the label: ${what}` };
+		}
 		try {
 			return { expression: new Expression(labelValue, names), error: '' };
 		} catch (e) {
@@ -234,7 +240,7 @@
 	/** the number of classes the label gives, or why there is none */
 	const detected = $derived.by(() => {
 		const expression = labelParsed.expression;
-		if (!featuresOk || !expression) return { k: 0, error: '' };
+		if (!featuresOk || !expression || regression) return { k: 0, error: '' };
 		try {
 			return { k: detectClasses(parsed.map((p) => [p.name, p.expression!] as [string, Expression]), expression), error: '' };
 		} catch (e) {
@@ -253,13 +259,13 @@
 		title: title.trim() || 'My dataset',
 		features: features.map((f) => ({ name: f.name, value: featureValue(f) })),
 		label: labelValue.trim(),
-		classes,
-		...optionsSpec(options)
+		...(regression ? {} : { classes }),
+		...optionsSpec(options, task)
 	});
 
 	/** the dataset these settings give, or why there is none */
 	const result = $derived.by(() => {
-		if (!featuresOk || !labelParsed.expression || detected.error || detected.k === 0) return { error: '' };
+		if (!featuresOk || !labelParsed.expression || detected.error || (!regression && detected.k === 0)) return { error: '' };
 		try {
 			const dataset = createdDataset(id || 'preview', spec);
 			const limits = app.manifest?.structure.limits;
@@ -440,7 +446,7 @@
 <dialog bind:this={dialog} onclose={() => (app.creating = null)} aria-labelledby="formula-title" data-testid="formula-dialog">
 	<header>
 		<div>
-			<h2 id="formula-title">{id ? 'Edit dataset' : 'New dataset'}</h2>
+			<h2 id="formula-title">{id ? 'Edit dataset' : 'New dataset'}{regression ? ' · regression' : ''}</h2>
 			<p class="note">Describe each feature and the label with a formula. The dataset stays in this browser.</p>
 		</div>
 		<button class="close" aria-label="Close" onclick={() => dialog.close()}>✕</button>
@@ -455,7 +461,7 @@
 					<button class="card" class:selected={template === t.name} aria-pressed={template === t.name}
 						onclick={() => pick(t.name)}>
 						<span class="thumb">
-							{#if d}<MiniScatter rows={d.samples[0].rows} labels={d.samples[0].labels} />{/if}
+							{#if d}<MiniScatter rows={d.samples[0].rows} labels={d.samples[0].labels} {regression} />{/if}
 						</span>
 						<span class="card-title">{t.title}</span>
 					</button>
@@ -533,16 +539,19 @@
 			</section>
 
 			<section>
-				<h3><span class="badge">2</span> Label <span class="sub">its value is the class: true = 1, false = 0, or 0, 1, 2 …</span></h3>
+				<h3>
+					<span class="badge">2</span> Label
+					<span class="sub">{regression ? 'its value is the target: any number' : 'its value is the class: true = 1, false = 0, or 0, 1, 2 …'}</span>
+				</h3>
 				<div class="label-field" class:invalid={!!(labelParsed.error || detected.error) && !!label.trim()}>
 					<span class="prefix">y =</span>
 					<input bind:value={label} bind:this={inputs[LABEL]} onfocus={() => (active = LABEL)} aria-label="Label"
-						spellcheck="false" autocomplete="off" placeholder="x1 + x2 > 0" />
+						spellcheck="false" autocomplete="off" placeholder={regression ? '2 * x1 - x2 + normal(0, 0.1)' : 'x1 + x2 > 0'} />
 				</div>
 				{#if labelParsed.error || detected.error}
 					<div class="error" data-testid="label-error">{labelParsed.error || detected.error}</div>
 				{/if}
-				{#if active === LABEL}{@render insertBar(names, 'Combine the features into a class')}{/if}
+				{#if active === LABEL}{@render insertBar(names, regression ? 'Combine the features into a number' : 'Combine the features into a class')}{/if}
 				{#if detected.k}
 					<div class="classes">
 						<span class="classes-title">Classes</span>
@@ -560,7 +569,7 @@
 
 			<section>
 				<h3><span class="badge">3</span> Sampling</h3>
-				<SpecOptions bind:options defaults={{ rows: SYNTHETIC_ROWS, trainSize: SYNTHETIC_TRAIN }} />
+				<SpecOptions bind:options {regression} defaults={{ rows: SYNTHETIC_ROWS, trainSize: SYNTHETIC_TRAIN }} />
 			</section>
 
 			<details class="reference">
@@ -606,7 +615,7 @@
 		<span class="summary" class:bad={problems > 0} data-testid="formula-summary">
 			{#if result.dataset}
 				{@const d = result.dataset}
-				{`✓ ${d.feature_names.length} features · ${d.class_names.length} classes · ${d.samples[0].rows.length} rows (${d.train_size} train)`}
+				{`✓ ${d.feature_names.length} features · ${regression ? 'numeric target' : `${d.class_names.length} classes`} · ${d.samples[0].rows.length} rows (${d.train_size} train)`}
 			{:else if problems}
 				{problems} {problems === 1 ? 'field needs' : 'fields need'} a fix
 			{/if}

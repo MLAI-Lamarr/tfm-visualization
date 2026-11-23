@@ -5,7 +5,7 @@
 	// less sure. With more than two features the others are held at the pinned row's values (the
 	// train median without a pin or where its value is missing). A layer pager shows a probe's (or
 	// lens') regions instead of the final prediction. Points: true class, train filled, test hollow,
-	// misclassified test rows crossed; a click pins the row.
+	// misclassified test rows crossed; a click pins the row. Regression models: RegressionPlot.
 	import { untrack } from 'svelte';
 	import { nr } from '#lib/numbering.ts';
 	import { REGION_PAD, REGION_RES, extent, gridRows, sliceValues } from '#lib/regions.ts';
@@ -16,6 +16,7 @@
 	import ClassLegend from '#lib/viz/ClassLegend.svelte';
 	import { classColor } from '#lib/viz/colors.ts';
 	import Scatter from '#lib/viz/Scatter.svelte';
+	import RegressionPlot from './RegressionPlot.svelte';
 	import { theme } from '#lib/viz/theme.svelte.ts';
 
 	let { app }: { app: App } = $props();
@@ -56,6 +57,7 @@
 	}
 
 	const structure = $derived(app.manifest?.structure);
+	const regression = $derived(structure?.task === 'regression');
 	const lens = $derived(structure ? logitLens(structure) : null);
 	const words = $derived(structure ? lensWords(structure) : null);
 	const shownLayer = $derived(layer !== null && lens && layer < lens.count ? layer : null);
@@ -165,11 +167,13 @@
 
 <dialog bind:this={dialog} onclose={() => (app.plotting = false)} aria-labelledby="plot-title" data-testid="plot-dialog">
 	<header>
-		<h2 id="plot-title">Dataset and decision regions</h2>
+		<h2 id="plot-title">{regression ? 'Dataset and predictions' : 'Dataset and decision regions'}</h2>
 		<button class="close" aria-label="Close" onclick={() => dialog.close()}>✕</button>
 	</header>
 	{#if !result || !dataset}
 		<p class="muted">Waiting for the first run…</p>
+	{:else if regression}
+		{#if app.plotting}<RegressionPlot {app} />{/if}
 	{:else if features.length < 2}
 		<p class="muted">The plot needs at least two features.</p>
 	{:else}
