@@ -119,7 +119,7 @@
 		features = spec.features.map((f) => row(f.name, f.value));
 		label = spec.label;
 		specLabel = spec.label;
-		specClasses = [...spec.classes];
+		specClasses = [...(spec.classes ?? [])];
 		classNames = [];
 		options = specOptions(spec);
 	}

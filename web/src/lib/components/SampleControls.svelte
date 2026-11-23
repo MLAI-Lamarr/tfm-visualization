@@ -31,7 +31,7 @@
 		}
 	}
 	const groups = $derived(
-		GROUPS.map((g) => ({ ...g, entries: app.datasets.filter((d) => d.group === g.group) })).filter((g) => g.entries.length)
+		GROUPS.map((g) => ({ ...g, entries: app.taskDatasets.filter((d) => d.group === g.group) })).filter((g) => g.entries.length)
 	);
 	// the synthetic features' definitions, e.g. "x1 = uniform(-1, 1)", as the formula's tooltip
 	const definitions = $derived(

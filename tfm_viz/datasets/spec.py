@@ -11,10 +11,15 @@
       "label_noise": 0, "balanced": false, "missing": 0                optional
     }
 
-"sklearn": "name": "iris" instead of features / label / classes.
+"task": "classification" (the default) or "regression". A regression spec's label is the target (any
+finite number), it has no "classes", "label_noise" or "balanced"; train_size and rows - train_size
+must both be at least 2 (R² needs two test targets).
+
+"sklearn": "name": "iris" instead of features / label / classes (SKLEARN_DATASETS: each has a task,
+which must be the spec's: diabetes is regression).
 "csv": "file": "penguins.csv" (next to the spec), optional "target" (default: the last column) and
 "exclude" (column names), title (default: the file name). Its rows / train_size default to
-min(60, usable rows) and rows - max(10, classes). A CSV without a spec of the same name is a
+min(60, usable rows) and rows - max(10, classes) (regression: rows - 10). A CSV without a spec of the same name is a
 dataset with these defaults. The CSV rules are in tfm_viz.datasets.csvfile.
 
 label_noise: the fraction of rows whose label is replaced by a random other class (after balancing);
@@ -35,9 +40,13 @@ from tfm_viz.datasets.errors import SpecError
 from tfm_viz.datasets.expr import Expression, ExprError, valid_name
 
 SOURCES = ("synthetic", "sklearn", "csv")
-SKLEARN_DATASETS = ("iris", "wine", "breast_cancer")
-COMMON_KEYS = {"source", "title", "description", "rows", "train_size", "samples", "seed",
+TASKS = ("classification", "regression")
+SKLEARN_DATASETS = {"iris": "classification", "wine": "classification", "breast_cancer": "classification",
+                    "diabetes": "regression"}
+COMMON_KEYS = {"source", "title", "description", "task", "rows", "train_size", "samples", "seed",
                "label_noise", "balanced", "missing"}
+CLASSIFICATION_KEYS = {"classes", "label_noise", "balanced"}
+MIN_REGRESSION_SIDE = 2  # train and test rows of a regression sample
 SOURCE_KEYS = {"synthetic": {"features", "label", "classes"}, "sklearn": {"name"},
                "csv": {"file", "target", "exclude"}}
 DEFAULTS = {"rows": 60, "train_size": 50, "samples": 20, "seed": 0,
@@ -48,7 +57,8 @@ CSV_ROWS = 60
 MAX_ROWS = 100
 CSV_MIN_TEST = 10
 
-__all__ = ["Spec", "SpecError", "CsvError", "parse_spec", "load_spec", "check_classes", "MAX_CLASSES", "MAX_ROWS"]
+__all__ = ["Spec", "SpecError", "CsvError", "parse_spec", "load_spec", "check_classes", "check_sizes", "MAX_CLASSES",
+           "MAX_ROWS", "TASKS"]
 
 
 @dataclass
@@ -65,6 +75,7 @@ class Spec:
     balanced: bool
     missing: float
     raw: dict[str, Any]
+    task: str = "classification"
     # synthetic
     features: list[tuple[str, Expression]] = field(default_factory=list)
     label: Expression | None = None
@@ -88,11 +99,18 @@ class Spec:
     def class_names(self) -> list[str]:
         return self.table.class_names if self.table else self.classes
 
+    @property
+    def regression(self) -> bool:
+        return self.task == "regression"
+
 
 @cache
 def sklearn_table(name: str) -> Table:
     from tfm_viz.data import DATASETS
     bunch = DATASETS[name]()
+    if SKLEARN_DATASETS[name] == "regression":
+        return Table(features=bunch.data.astype(np.float64), labels=bunch.target.astype(np.float64),
+                     feature_names=[str(f) for f in bunch.feature_names], class_names=[], dropped=0)
     labels = np.unique(bunch.target, return_inverse=True)[1]
     return Table(features=bunch.data.astype(np.float64), labels=labels,
                  feature_names=[str(f) for f in bunch.feature_names],
@@ -115,7 +133,7 @@ def _fraction(raw: dict, key: str) -> float:
     return value
 
 
-def _csv_table(raw: dict, read: Callable[[str], str] | None) -> Table:
+def _csv_table(raw: dict, read: Callable[[str], str] | None, task: str) -> Table:
     file = _get(raw, "file", str, "a file name")
     if "/" in file or "\\" in file or file.startswith(".") or not file.lower().endswith(".csv"):
         raise SpecError(f"'file' must be a .csv file next to the spec, got {file!r}")
@@ -132,7 +150,7 @@ def _csv_table(raw: dict, read: Callable[[str], str] | None) -> Table:
     except OSError as e:
         raise SpecError(f"can't read {file}: {e.strerror or e}") from None
     try:
-        return read_table(text, target, exclude)
+        return read_table(text, target, exclude, task)
     except CsvError as e:
         raise CsvError(e.code, f"{file}: {e}", **e.params) from None
 
@@ -148,23 +166,33 @@ def parse_spec(name: str, raw: Any, read: Callable[[str], str] | None = None) ->
     unknown = set(raw) - COMMON_KEYS - SOURCE_KEYS[source]
     if unknown:
         raise SpecError(f"unknown keys for source '{source}': {', '.join(sorted(unknown))}")
+    task = raw.get("task", "classification")
+    if task not in TASKS:
+        raise SpecError(f"'task' must be one of {', '.join(TASKS)}, got {task!r}")
+    if task == "regression" and (wrong := sorted(CLASSIFICATION_KEYS & set(raw))):
+        raise SpecError(f"a regression spec has no {', '.join(repr(k) for k in wrong)} (classification only)")
 
     table = None
     if source == "csv":
-        table = _csv_table(raw, read)
+        table = _csv_table(raw, read, task)
     elif source == "sklearn":
         dataset = _get(raw, "name", str, "a string")
         if dataset not in SKLEARN_DATASETS:
             raise SpecError(f"unknown sklearn dataset {dataset!r} (known: {', '.join(SKLEARN_DATASETS)})")
+        if SKLEARN_DATASETS[dataset] != task:
+            raise SpecError(f"sklearn dataset {dataset!r} is a {SKLEARN_DATASETS[dataset]} dataset, the spec's "
+                            f"task is {task}")
         table = sklearn_table(dataset)
 
     if source == "csv":
         k, n = len(table.class_names), len(table.labels)
         rows = _get(raw, "rows", int, "an integer", min(CSV_ROWS, n)) if "rows" in raw else min(CSV_ROWS, n)
+        need = MIN_REGRESSION_SIDE if task == "regression" else k
         default_train = rows - max(CSV_MIN_TEST, k)
-        if "train_size" not in raw and default_train < k:
-            raise CsvError("too_few_rows", f"{n} usable rows are too few for {k} classes: need at least "
-                           f"{k + max(CSV_MIN_TEST, k)} (or set rows and train_size)", rows=n)
+        if "train_size" not in raw and default_train < need:
+            what = "regression" if task == "regression" else f"{k} classes"
+            raise CsvError("too_few_rows", f"{n} usable rows are too few for {what}: need at least "
+                           f"{need + max(CSV_MIN_TEST, k)} (or set rows and train_size)", rows=n)
         train_size = _get(raw, "train_size", int, "an integer") if "train_size" in raw else default_train
         title = _get(raw, "title", str, "a string", raw.get("file", name).rsplit(".", 1)[0])
     else:
@@ -182,7 +210,7 @@ def parse_spec(name: str, raw: Any, read: Callable[[str], str] | None = None) ->
     spec = Spec(name=name, source=source, title=title, description=raw.get("description", ""), rows=rows,
                 train_size=train_size, samples=samples, seed=seed, label_noise=_fraction(raw, "label_noise"),
                 balanced=_get(raw, "balanced", bool, "true or false"), missing=_fraction(raw, "missing"),
-                raw=raw, table=table)
+                raw=raw, table=table, task=task)
     if not isinstance(spec.description, str):
         raise SpecError("'description' must be a string")
 
@@ -210,16 +238,28 @@ def parse_spec(name: str, raw: Any, read: Callable[[str], str] | None = None) ->
             spec.label = Expression(_get(raw, "label", str, "an expression string"), names)
         except ExprError as e:
             raise SpecError(f"label: {e}") from None
-        classes = _get(raw, "classes", list, "a list of class names")
-        if not all(isinstance(c, str) and c for c in classes) or len(set(classes)) != len(classes):
-            raise SpecError("'classes' must be distinct non-empty strings")
-        spec.classes = classes
-    check_classes(spec, len(spec.class_names))
+        if task == "classification":
+            classes = _get(raw, "classes", list, "a list of class names")
+            if not all(isinstance(c, str) and c for c in classes) or len(set(classes)) != len(classes):
+                raise SpecError("'classes' must be distinct non-empty strings")
+            spec.classes = classes
+    check_sizes(spec)
     if table is not None and spec.rows > len(table.labels):
         raise SpecError(f"the source has only {len(table.labels)} rows, the spec asks for {spec.rows}")
-    if spec.balanced and spec.rows // len(spec.class_names) < 2:
+    if spec.balanced and spec.rows // len(spec.class_names) < 2:  # classification only (checked above)
         raise SpecError(f"balanced: {spec.rows} rows give fewer than 2 per class for {len(spec.class_names)} classes")
     return spec
+
+
+def check_sizes(spec: Spec) -> None:
+    """Size checks of the task: every class in train and test, or two rows on each side (regression)."""
+    if not spec.regression:
+        check_classes(spec, len(spec.class_names))
+        return
+    test_size = spec.rows - spec.train_size
+    if spec.train_size < MIN_REGRESSION_SIDE or test_size < MIN_REGRESSION_SIDE:
+        raise SpecError(f"regression needs at least {MIN_REGRESSION_SIDE} train and {MIN_REGRESSION_SIDE} test rows: "
+                        f"train_size ({spec.train_size}) and rows - train_size ({test_size})")
 
 
 def check_classes(spec: Spec, k: int) -> None:

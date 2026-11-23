@@ -65,19 +65,22 @@ def _cell(v: float) -> float | None:
 
 def preset(spec: Spec) -> dict:
     """The JSON the frontend loads for a dataset: names, display info and the pre-drawn samples
-    (sample i uses seed + i). Missing cells are null (JSON has no NaN)."""
+    (sample i uses seed + i). Missing cells are null (JSON has no NaN); "labels" are class indices, or
+    the targets of a regression dataset (rounded like the cells); class_names is [] for regression."""
     samples = []
     for s in range(spec.seed, spec.seed + spec.samples):
         try:
             rows, labels = draw_sample(spec, s)
         except SpecError as e:
             raise SpecError(f"{spec.name}.json, sample seed {s}: {e}") from None
+        labels = [_cell(v) for v in labels] if spec.regression else labels
         samples.append({"seed": s, "rows": [[_cell(v) for v in row] for row in rows], "labels": labels})
     return {
         "name": spec.name,
         "title": spec.title,
         "description": spec.description,
         "group": spec.group,
+        "task": spec.task,
         "formula": spec.formula,
         "spec": spec.raw,
         "feature_names": spec.feature_names,
@@ -88,4 +91,4 @@ def preset(spec: Spec) -> dict:
 
 
 def index_entry(spec: Spec) -> dict:
-    return {"name": spec.name, "title": spec.title, "group": spec.group}
+    return {"name": spec.name, "title": spec.title, "group": spec.group, "task": spec.task}

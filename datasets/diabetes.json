@@ -1,0 +1,9 @@
+{
+  "source": "sklearn",
+  "name": "diabetes",
+  "task": "regression",
+  "title": "Diabetes",
+  "description": "Diabetes patients: 10 standardized baseline measurements (age, sex, BMI, blood pressure, 6 blood serum values); the target is disease progression one year later.",
+  "rows": 60,
+  "train_size": 50
+}

@@ -2,6 +2,7 @@
  * CSV files as dataset tables, ported from tfm_viz/datasets/csvfile.py (the rules are listed
  * there). Both readers must agree on tests/fixtures/csv_cases.json (csv.test.ts).
  */
+import type { Task } from '#lib/types.ts';
 
 export const MISSING = new Set(['', 'na', 'n/a', 'nan', 'null', '?', '-']);
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
@@ -24,8 +25,10 @@ export class DatasetError extends Error {
 export interface Table {
 	/** rows x features, NaN = missing */
 	features: number[][];
+	/** class index per row, or the target (regression) */
 	labels: number[];
 	featureNames: string[];
+	/** [] for regression */
 	classNames: string[];
 	/** rows dropped for a missing target */
 	dropped: number;
@@ -115,11 +118,16 @@ export function readHeader(records: string[][]): string[] {
 	return (records[0] ?? []).map(strip);
 }
 
-export function readTable(text: string, target?: string | null, exclude: string[] = []): Table {
-	return tableFromRecords(parseCsv(text), target, exclude);
+export function readTable(text: string, target?: string | null, exclude: string[] = [], task: Task = 'classification'): Table {
+	return tableFromRecords(parseCsv(text), target, exclude, task);
 }
 
-export function tableFromRecords(records: string[][], target?: string | null, exclude: string[] = []): Table {
+export function tableFromRecords(
+	records: string[][],
+	target?: string | null,
+	exclude: string[] = [],
+	task: Task = 'classification'
+): Table {
 	if (records.length === 0) throw new DatasetError('empty', 'the file is empty');
 	const header = readHeader(records);
 	header.forEach((name, c) => {
@@ -172,6 +180,26 @@ export function tableFromRecords(records: string[][], target?: string | null, ex
 	const kept = rows.filter((row) => !isMissing(row[t]));
 	const values = kept.map((row) => row[t]);
 	const numeric = values.map(toNumber);
+	const features = () => kept.map((row) => featureCols.map((c) => (isMissing(row[c]) ? NaN : Number(row[c]))));
+	const featureNames = featureCols.map((c) => header[c]);
+	if (task === 'regression') {
+		rows.forEach((row, i) => {
+			if (!isMissing(row[t]) && toNumber(row[t]) === null) {
+				throw new DatasetError(
+					'text_in_target',
+					`the target '${targetName}', row ${i + 1}: '${row[t]}' is not a number (regression needs a numeric target)`,
+					{ column: targetName, row: i + 1 }
+				);
+			}
+		});
+		const distinct = new Set(numeric).size;
+		if (distinct < 2) {
+			throw new DatasetError('constant_target', `the target '${targetName}' needs at least 2 distinct values, has ${distinct}`, {
+				count: distinct
+			});
+		}
+		return { features: features(), labels: numeric as number[], featureNames, classNames: [], dropped: rows.length - kept.length };
+	}
 	let classNames: string[];
 	let labels: number[];
 	if (numeric.every((v) => v !== null)) {
@@ -198,11 +226,5 @@ export function tableFromRecords(records: string[][], target?: string | null, ex
 			count: classNames.length
 		});
 	}
-	return {
-		features: kept.map((row) => featureCols.map((c) => (isMissing(row[c]) ? NaN : Number(row[c])))),
-		labels,
-		featureNames: featureCols.map((c) => header[c]),
-		classNames,
-		dropped: rows.length - kept.length
-	};
+	return { features: features(), labels, featureNames, classNames, dropped: rows.length - kept.length };
 }

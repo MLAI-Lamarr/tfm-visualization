@@ -123,6 +123,8 @@ export interface Dataset {
 	title: string;
 	description: string;
 	group: DatasetGroup;
+	/** classification: labels are class indices; regression: labels are the targets, class_names is [] */
+	task: Task;
 	/** the label rule of a synthetic dataset, e.g. "y = x1 + x2 > 0" */
 	formula: string | null;
 	/** the spec file it was drawn from (datasets/<name>.json) */
@@ -145,11 +147,14 @@ export interface DatasetEntry {
 	name: string;
 	title: string;
 	group: DatasetGroup;
+	task: Task;
 }
 
 export interface ModelEntry {
 	name: string;
 	title: string;
+	/** absent in an older index.json = classification */
+	task?: Task;
 }
 
 export interface Index {

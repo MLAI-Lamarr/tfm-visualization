@@ -8,7 +8,7 @@ import { DatasetError, MAX_CLASSES, parseCsv, tableFromRecords, type Table } fro
 import { Expression, ExprError, validName } from '#lib/datasets/expr.ts';
 import { Rng } from '#lib/datasets/prng.ts';
 import { drawSample, syntheticSource, tableSource, type SampleOptions, type Source } from '#lib/datasets/sampler.ts';
-import type { Dataset, DatasetGroup } from '#lib/types.ts';
+import type { Dataset, DatasetGroup, Task } from '#lib/types.ts';
 
 export const CSV_ROWS = 60;
 export const CSV_MIN_TEST = 10;
@@ -18,11 +18,15 @@ export const SYNTHETIC_TRAIN = 50;
 export const DEFAULT_SAMPLES = 20;
 /** spec.py's MAX_ROWS: the whole sample runs through the model, with rows × rows attention maps per layer and head */
 export const MAX_ROWS = 100;
+/** spec.py's MIN_REGRESSION_SIDE: train and test rows of a regression sample (R² needs two test targets) */
+export const MIN_REGRESSION_SIDE = 2;
 
 /** What every spec may set (spec.py's COMMON_KEYS) */
 export interface SpecOptions {
 	title: string;
 	description?: string;
+	/** absent = classification; regression specs have no classes, label_noise or balanced */
+	task?: Task;
 	rows?: number;
 	train_size?: number;
 	samples?: number;
@@ -49,7 +53,8 @@ export interface SyntheticSpec extends SpecOptions {
 	source: 'synthetic';
 	features: FeatureSpec[];
 	label: string;
-	classes: string[];
+	/** classification only */
+	classes?: string[];
 }
 
 export interface ResolvedSpec extends SampleOptions {
@@ -71,6 +76,20 @@ function fraction(spec: SpecOptions, key: 'label_noise' | 'missing'): number {
 	return value;
 }
 
+const isRegression = (spec: SpecOptions) => (spec.task ?? 'classification') === 'regression';
+
+/** spec.py's task checks: a known task; a regression spec has no classification keys */
+function checkTask(spec: SpecOptions & { classes?: string[] }): void {
+	const task = spec.task ?? 'classification';
+	if (task !== 'classification' && task !== 'regression') {
+		throw specError(`'task' must be one of classification, regression, got '${task}'`);
+	}
+	const wrong = (['balanced', 'classes', 'label_noise'] as const).filter((key) => spec[key] !== undefined);
+	if (task === 'regression' && wrong.length > 0) {
+		throw specError(`a regression spec has no ${wrong.map((k) => `'${k}'`).join(', ')} (classification only)`);
+	}
+}
+
 /** Sizes and options with their defaults, checked as in Python (`available`: a table's rows) */
 function resolve(spec: SpecOptions, k: number, rows: number, trainSize: number, available: number | null): ResolvedSpec {
 	if (!(rows >= 2 && rows <= MAX_ROWS)) throw specError(`'rows' must be in [2, ${MAX_ROWS}], got ${rows}`);
@@ -80,8 +99,17 @@ function resolve(spec: SpecOptions, k: number, rows: number, trainSize: number, 
 	if (!(seed >= 0 && seed < 2 ** 32)) throw specError(`'seed' must be in [0, 2^32), got ${seed}`);
 	const labelNoise = fraction(spec, 'label_noise');
 	const missing = fraction(spec, 'missing');
-	if (!(k >= 2 && k <= MAX_CLASSES)) throw specError(`needs 2 to ${MAX_CLASSES} classes, got ${k}`);
 	const testSize = rows - trainSize;
+	if (isRegression(spec)) {
+		if (trainSize < MIN_REGRESSION_SIDE || testSize < MIN_REGRESSION_SIDE) {
+			throw specError(
+				`regression needs at least ${MIN_REGRESSION_SIDE} train and ${MIN_REGRESSION_SIDE} test rows: train size (${trainSize}) and rows − train size (${testSize})`
+			);
+		}
+		if (available !== null && rows > available) throw specError(`the source has only ${available} rows, the spec asks for ${rows}`);
+		return { rows, trainSize, samples, seed, balanced: false, labelNoise: 0, missing };
+	}
+	if (!(k >= 2 && k <= MAX_CLASSES)) throw specError(`needs 2 to ${MAX_CLASSES} classes, got ${k}`);
 	if (trainSize < k || testSize < k) {
 		throw specError(
 			`every class must appear in train and test: with ${k} classes, train size (${trainSize}) and rows − train size (${testSize}) must both be ≥ ${k}`
@@ -97,14 +125,17 @@ function resolve(spec: SpecOptions, k: number, rows: number, trainSize: number, 
 
 /** A csv spec's sizes and options for its table, with the csv defaults; throws DatasetError */
 export function resolveSpec(spec: CsvSpec, table: Table): ResolvedSpec {
+	checkTask(spec);
 	const k = table.classNames.length;
 	const n = table.labels.length;
 	const rows = integer(spec, 'rows', Math.min(CSV_ROWS, n));
+	const need = isRegression(spec) ? MIN_REGRESSION_SIDE : k;
 	const defaultTrain = rows - Math.max(CSV_MIN_TEST, k);
-	if (spec.train_size === undefined && defaultTrain < k) {
+	if (spec.train_size === undefined && defaultTrain < need) {
+		const what = isRegression(spec) ? 'regression' : `${k} classes`;
 		throw new DatasetError(
 			'too_few_rows',
-			`${n} usable rows are too few for ${k} classes: need at least ${k + Math.max(CSV_MIN_TEST, k)} (or set rows and train size)`,
+			`${n} usable rows are too few for ${what}: need at least ${need + Math.max(CSV_MIN_TEST, k)} (or set rows and train size)`,
 			{ rows: n }
 		);
 	}
@@ -112,18 +143,21 @@ export function resolveSpec(spec: CsvSpec, table: Table): ResolvedSpec {
 }
 
 export function csvTable(records: string[][], spec: CsvSpec): Table {
-	return tableFromRecords(records, spec.target, spec.exclude ?? []);
+	checkTask(spec);
+	return tableFromRecords(records, spec.target, spec.exclude ?? [], spec.task ?? 'classification');
 }
 
-/** A parsed synthetic spec: its features, label and class names */
+/** A parsed synthetic spec: its features, label and class names ([] for regression) */
 export interface SyntheticParts {
 	features: [string, Expression][];
 	label: Expression;
 	classes: string[];
+	regression: boolean;
 }
 
 /** A synthetic spec's expressions, parsed and checked as in spec.py; throws DatasetError (with a field) */
 export function parseSynthetic(spec: SyntheticSpec): SyntheticParts {
+	checkTask(spec);
 	if (spec.features.length === 0) throw specError("'features' is empty");
 	const features: [string, Expression][] = [];
 	const names: string[] = [];
@@ -147,20 +181,22 @@ export function parseSynthetic(spec: SyntheticSpec): SyntheticParts {
 		if (e instanceof ExprError) throw specError(`label: ${e.message}`);
 		throw e;
 	}
-	const classes = spec.classes;
+	if (isRegression(spec)) return { features, label, classes: [], regression: true };
+	const classes = spec.classes ?? [];
 	if (!classes.every((c) => c !== '') || new Set(classes).size !== classes.length) {
 		throw specError("'classes' must be distinct non-empty strings");
 	}
-	return { features, label, classes };
+	return { features, label, classes, regression: false };
 }
 
 export function syntheticSpecSource(parts: SyntheticParts): Source {
-	return syntheticSource(parts.features, parts.label, parts.classes);
+	return syntheticSource(parts.features, parts.label, parts.classes, parts.regression);
 }
 
 export function resolveSynthetic(spec: SyntheticSpec): ResolvedSpec {
+	checkTask(spec);
 	const rows = integer(spec, 'rows', SYNTHETIC_ROWS);
-	return resolve(spec, spec.classes.length, rows, integer(spec, 'train_size', SYNTHETIC_TRAIN), null);
+	return resolve(spec, spec.classes?.length ?? 0, rows, integer(spec, 'train_size', SYNTHETIC_TRAIN), null);
 }
 
 /** Points the formula creator draws to find the label's classes */
@@ -211,6 +247,7 @@ function dataset(name: string, group: DatasetGroup, spec: SpecOptions & { source
 		title: spec.title,
 		description: spec.description ?? '',
 		group,
+		task: spec.task ?? 'classification',
 		formula,
 		spec: { ...spec },
 		feature_names: featureNames,
@@ -224,7 +261,8 @@ function dataset(name: string, group: DatasetGroup, spec: SpecOptions & { source
 export function importedDataset(id: string, spec: CsvSpec, text: string): Dataset {
 	const table = csvTable(parseCsv(text), spec);
 	const resolved = resolveSpec(spec, table);
-	return dataset(storedName('imported', id), 'imported', spec, tableSource(table), table.featureNames, resolved, null);
+	const source = tableSource(table, isRegression(spec));
+	return dataset(storedName('imported', id), 'imported', spec, source, table.featureNames, resolved, null);
 }
 
 /** A dataset made with the formula creator, every sample drawn; throws DatasetError */

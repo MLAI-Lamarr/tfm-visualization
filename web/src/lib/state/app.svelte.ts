@@ -22,7 +22,7 @@ import type { RowTarget } from '#lib/rowview.ts';
 import { clampTrainSize, minTrainSize } from '#lib/split.ts';
 import type { Selection } from '#lib/renderers/views.ts';
 import { cells, logitLens, type Cells } from '#lib/structure.ts';
-import type { Dataset, DatasetEntry, Manifest, ModelEntry, Section, Stage, Tensors } from '#lib/types.ts';
+import type { Dataset, DatasetEntry, Manifest, ModelEntry, Section, Stage, Task, Tensors } from '#lib/types.ts';
 import { SECTION_VIEW } from '#lib/view.ts';
 
 const DEBOUNCE_MS = 300;
@@ -56,7 +56,8 @@ export type CreateRequest = { edit?: StoredCreated };
 const storedEntry = (record: StoredDataset): DatasetEntry => ({
 	name: storedName(record.kind, record.id),
 	title: record.spec.title,
-	group: record.kind
+	group: record.kind,
+	task: record.spec.task ?? 'classification'
 });
 
 /** The dataset a stored record gives; throws DatasetError */
@@ -122,6 +123,16 @@ export class App {
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	/** bumped by every model switch, so a slower earlier one can tell it was overtaken */
 	private modelRequest = 0;
+
+	/** What the shown model predicts; its datasets are the ones of this task */
+	get task(): Task {
+		return this.manifest?.structure.task ?? 'classification';
+	}
+
+	/** The datasets the shown model can run (those of its task) */
+	get taskDatasets(): DatasetEntry[] {
+		return this.datasets.filter((d) => d.task === this.task);
+	}
 
 	get stale() {
 		return this.resultVersion !== this.version;
@@ -280,7 +291,8 @@ export class App {
 			this.models = index.models;
 			const wanted = new URL(location.href).searchParams.get(MODEL_PARAM);
 			const model = index.models.find((m) => m.name === wanted) ?? index.models[0];
-			const [manifest, dataset] = await Promise.all([loadManifest(model.name), loadDataset(index.datasets[0].name)]);
+			const first = index.datasets.find((d) => d.task === (model.task ?? 'classification')) ?? index.datasets[0];
+			const [manifest, dataset] = await Promise.all([loadManifest(model.name), loadDataset(first.name)]);
 			this.showManifest(manifest);
 			this.datasets = [...index.datasets, ...(await this.storedDatasets()).map(storedEntry)];
 			this.setDataset(dataset);
@@ -390,7 +402,7 @@ export class App {
 		await deleteStored(id);
 		const removed = this.datasets.find((d) => storedRef(d.name)?.id === id);
 		this.datasets = this.datasets.filter((d) => d !== removed);
-		if (removed && this.dataset?.name === removed.name) await this.selectDataset(this.datasets[0].name);
+		if (removed && this.dataset?.name === removed.name) await this.selectDataset(this.taskDatasets[0].name);
 	}
 
 	/** Step to the dataset's next pre-drawn sample */

@@ -15,18 +15,22 @@ Order of random draws for one sample (a TypeScript port must keep it):
      keeps the shuffled order; train rows come first in the sample.
   4. missing (only if missing > 0): per row of the sample, per feature, one draw; below `missing`
      sets the cell to NaN.
+
+Regression (the label is the target): 1. the first `rows` points (no balancing, no label noise, no
+class check); 3. split: one shuffle of the row order, its first rows - train_size rows are test, the
+rest train, each side in the shuffled order (train first in the sample); 4. missing as above.
 """
 import math
 from collections.abc import Iterator
 
 from tfm_viz.datasets.errors import SpecError
 from tfm_viz.datasets.prng import Rng
-from tfm_viz.datasets.spec import Spec, check_classes
+from tfm_viz.datasets.spec import Spec, check_sizes
 
 MAX_ATTEMPTS = 100
 DRAWS_PER_ROW = 1000  # balancing gives up after rows * DRAWS_PER_ROW synthetic points
 
-Point = tuple[list[float], int]
+Point = tuple[list[float], float]  # features, class index (an int) or target
 
 
 def _synthetic_points(spec: Spec, rng: Rng) -> Iterator[Point]:
@@ -39,6 +43,11 @@ def _synthetic_points(spec: Spec, rng: Rng) -> Iterator[Point]:
                 raise SpecError(f"feature {name} = {expression.source} gave {value} (at {env})")
             env[name] = value
         label = spec.label(env, rng)
+        if spec.regression:
+            if not math.isfinite(label):
+                raise SpecError(f"label {spec.label.source} gave {label} at {env}; the target must be a finite number")
+            yield list(env.values()), float(label)
+            continue
         if not (float(label).is_integer() and 0 <= label < k):
             raise SpecError(f"label {spec.label.source} gave {label} at {env}; it must be a class "
                             f"index 0..{k - 1} (classes: {', '.join(spec.classes)})")
@@ -51,7 +60,8 @@ def _table_points(spec: Spec, rng: Rng) -> Iterator[Point]:
     for i in range(len(order)):
         j = i + rng.below(len(order) - i)
         order[i], order[j] = order[j], order[i]
-        yield x[order[i]].tolist(), int(y[order[i]])
+        label = y[order[i]]
+        yield x[order[i]].tolist(), float(label) if spec.regression else int(label)
 
 
 def points(spec: Spec, rng: Rng) -> Iterator[Point]:
@@ -100,12 +110,23 @@ def split(labels: list[int], train_size: int, rng: Rng) -> tuple[list[int], list
     return [i for i in order if i in train], [i for i in order if i in test]
 
 
-def draw_sample(spec: Spec, seed: int) -> tuple[list[list[float]], list[int]]:
-    """One sample: rows (train first, NaN = missing) and class indices."""
+def regression_split(rows: int, train_size: int, rng: Rng) -> tuple[list[int], list[int]]:
+    """Train and test row indices of a regression sample: the shuffled order's first rows - train_size are test."""
+    order = rng.shuffle(list(range(rows)))
+    test_size = rows - train_size
+    return order[test_size:], order[:test_size]
+
+
+def draw_sample(spec: Spec, seed: int) -> tuple[list[list[float]], list[float]]:
+    """One sample: rows (train first, NaN = missing) and class indices (or targets for regression)."""
     names = spec.class_names
     k = len(names)
-    check_classes(spec, k)
+    check_sizes(spec)
     rng = Rng(seed)
+    if spec.regression:
+        pool = _pool(spec, rng, names)
+        train, test = regression_split(len(pool), spec.train_size, rng)
+        return _missing(spec, [list(pool[i][0]) for i in train + test], rng), [pool[i][1] for i in train + test]
     for _ in range(MAX_ATTEMPTS):
         pool = _pool(spec, rng, names)
         labels = [label for _, label in pool]
@@ -122,10 +143,14 @@ def draw_sample(spec: Spec, seed: int) -> tuple[list[list[float]], list[int]]:
                         f"make it more likely, set balanced or use more rows")
     train, test = split(labels, spec.train_size, rng)
     order = train + test
-    rows = [list(pool[i][0]) for i in order]
+    return _missing(spec, [list(pool[i][0]) for i in order], rng), [labels[i] for i in order]
+
+
+def _missing(spec: Spec, rows: list[list[float]], rng: Rng) -> list[list[float]]:
+    """Step 4: missing cells."""
     if spec.missing > 0:
         for row in rows:
             for c in range(len(row)):
                 if rng.next() < spec.missing:
                     row[c] = math.nan
-    return rows, [labels[i] for i in order]
+    return rows

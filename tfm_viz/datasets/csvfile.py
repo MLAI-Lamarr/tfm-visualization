@@ -11,9 +11,10 @@ an error code with its column / row).
 - Cells are trimmed. Missing: empty, NA, N/A, NaN, null, ?, - (any case). Numbers: dot decimals,
   optional sign and exponent (NUMBER). Anything else is text.
 - Features: every column except the target and the excluded ones; text in one is an error.
-- Target (default: the last column): rows where it is missing are dropped. If every value is a
-  number, classes are ordered by value (named by their first spelling); otherwise by their text,
-  in code point order. 2 to 10 classes.
+- Target (default: the last column): rows where it is missing are dropped.
+  Classification: if every value is a number, classes are ordered by value (named by their first
+  spelling); otherwise by their text, in code point order. 2 to 10 classes.
+  Regression: every value must be a number (the target), with at least 2 distinct values.
 """
 import math
 import re
@@ -41,9 +42,9 @@ class CsvError(SpecError):
 @dataclass
 class Table:
     features: np.ndarray  # (rows, features) float64, NaN = missing
-    labels: np.ndarray  # (rows,) int class index
+    labels: np.ndarray  # (rows,) int class index, or float64 target (regression)
     feature_names: list[str]
-    class_names: list[str]
+    class_names: list[str]  # [] for regression
     dropped: int  # rows dropped for a missing target
 
 
@@ -124,7 +125,7 @@ def _codepoints(s: str) -> list[int]:
     return [ord(c) for c in s]
 
 
-def read_table(text: str, target: str | None = None, exclude: list[str] = ()) -> Table:
+def read_table(text: str, target: str | None = None, exclude: list[str] = (), task: str = "classification") -> Table:
     records = parse_csv(text)
     if not records:
         raise CsvError("empty", "the file is empty")
@@ -168,6 +169,24 @@ def read_table(text: str, target: str | None = None, exclude: list[str] = ()) ->
     dropped = len(rows) - len(kept)
     values = [row[t] for row in kept]
     numeric = [number(v) for v in values]
+
+    def value(cell: str) -> float:
+        return math.nan if is_missing(cell) else float(cell)
+
+    def features() -> np.ndarray:
+        x = np.array([[value(row[c]) for c in feature_cols] for row in kept], dtype=np.float64)
+        return x.reshape(len(kept), len(feature_cols))
+
+    if task == "regression":
+        for r, row in enumerate(rows, start=1):
+            if not is_missing(row[t]) and number(row[t]) is None:
+                raise CsvError("text_in_target", f"the target '{target}', row {r}: '{row[t]}' is not a number "
+                               "(regression needs a numeric target)", column=target, row=r)
+        if len(set(numeric)) < 2:
+            raise CsvError("constant_target", f"the target '{target}' needs at least 2 distinct values, has "
+                           f"{len(set(numeric))}", count=len(set(numeric)))
+        return Table(features=features(), labels=np.array(numeric, dtype=np.float64),
+                     feature_names=[header[c] for c in feature_cols], class_names=[], dropped=dropped)
     if all(v is not None for v in numeric):
         names: dict[float, str] = {}
         for v, text_value in zip(numeric, values):
@@ -188,9 +207,5 @@ def read_table(text: str, target: str | None = None, exclude: list[str] = ()) ->
         raise CsvError("too_few_classes", f"the target '{target}' needs at least 2 classes, has {len(class_names)}",
                        count=len(class_names))
 
-    def value(cell: str) -> float:
-        return math.nan if is_missing(cell) else float(cell)
-
-    features = np.array([[value(row[c]) for c in feature_cols] for row in kept], dtype=np.float64)
-    return Table(features=features.reshape(len(kept), len(feature_cols)), labels=np.array(labels, dtype=np.int64),
+    return Table(features=features(), labels=np.array(labels, dtype=np.int64),
                  feature_names=[header[c] for c in feature_cols], class_names=class_names, dropped=dropped)
