@@ -118,7 +118,7 @@
 			if (limits && dataset.feature_names.length > limits.max_features) {
 				return { error: `${dataset.feature_names.length} features: the model accepts at most ${limits.max_features}.` };
 			}
-			if (limits && dataset.class_names.length > limits.max_classes) {
+			if (limits?.max_classes !== undefined && dataset.class_names.length > limits.max_classes) {
 				return { error: `${dataset.class_names.length} classes: the model accepts at most ${limits.max_classes}.` };
 			}
 			return { dataset, error: '' };

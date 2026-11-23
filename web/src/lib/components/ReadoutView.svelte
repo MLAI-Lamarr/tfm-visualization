@@ -10,7 +10,7 @@
 	import type { Snippet } from 'svelte';
 	import { nr } from '#lib/numbering.ts';
 	import { TRAIN_ROW_NOTE } from '#lib/renderers/props.ts';
-	import type { Readout, ReadoutColumn, RowTarget } from '#lib/rowview.ts';
+	import type { ClassColumn, Readout, RowTarget } from '#lib/rowview.ts';
 	import ClassLegend from '#lib/viz/ClassLegend.svelte';
 	import { classColor } from '#lib/viz/colors.ts';
 	import { theme } from '#lib/viz/theme.svelte.ts';
@@ -55,10 +55,12 @@
 
 	const percent = (p: number) => `${(100 * p).toFixed(1)}%`;
 	const short = (p: number) => (Number.isNaN(p) ? '–' : `${Math.round(100 * p)}%`);
-	const column = $derived(readout.columns[readout.current]);
-	const probs = (c: ReadoutColumn) => classNames.map((_, k) => c.probs.get(row, k));
+	/** a classification readout: RowDialog shows RegressionReadout otherwise */
+	const columns = $derived(readout.columns as ClassColumn[]);
+	const column = $derived(columns[readout.current]);
+	const probs = (c: ClassColumn) => classNames.map((_, k) => c.probs.get(row, k));
 	/** the predicted class: the graph's prediction where the structure names it, else the largest probability (display only) */
-	function predicted(c: ReadoutColumn) {
+	function predicted(c: ClassColumn) {
 		if (c.pred) return c.pred(row);
 		const p = probs(c);
 		return p.indexOf(Math.max(...p));
@@ -66,20 +68,20 @@
 	const current = $derived(probs(column));
 	const prediction = $derived(predicted(column));
 
-	const count = $derived(readout.columns.length);
+	const count = $derived(columns.length);
 	const xOf = (i: number) => LEFT + i * COL_W + (i === count - 1 ? FINAL_GAP : 0) + COL_W / 2;
 	const yOf = (p: number) => TOP + (1 - p) * PLOT_H;
 	const width = $derived(xOf(count - 1) + COL_W / 2 + RIGHT);
 	const accTop = TOP + PLOT_H + AXIS_H + 8;
 	const height = accTop + ACC_H + 14;
 	/** the probes form one line per class; the final decoder is a separate model: markers only */
-	const probes = $derived(readout.columns.slice(0, -1));
+	const probes = $derived(columns.slice(0, -1));
 	const lines = $derived(
 		classNames.map((_, k) => probes.map((c, i) => `${xOf(i)},${yOf(c.probs.get(row, k))}`).join(' '))
 	);
 	/** direct labels right of the final decoder, nudged apart so they never overlap */
 	const labels = $derived.by(() => {
-		const last = readout.columns[count - 1];
+		const last = columns[count - 1];
 		const placed = classNames
 			.map((name, k) => ({ name, k, y: yOf(last.probs.get(row, k)) }))
 			.sort((a, b) => a.y - b.y);
@@ -88,7 +90,7 @@
 	});
 	let hovered = $state<number | null>(null);
 
-	function describe(c: ReadoutColumn) {
+	function describe(c: ClassColumn) {
 		return [
 			`${c.name} (reads ${c.reads})`,
 			...classNames.map((name, k) => `${name}: ${percent(c.probs.get(row, k))}`),
@@ -170,14 +172,14 @@
 			<line class="grid" x1={LEFT} x2={xOf(count - 1) + COL_W / 2} y1={yOf(p)} y2={yOf(p)} />
 			<text class="tick" x={LEFT - 6} y={yOf(p) + 3}>{Math.round(100 * p)}%</text>
 		{/each}
-		{#each readout.columns as c, i}
+		{#each columns as c, i}
 			<text class="axis" class:on={i === readout.current} x={xOf(i)} y={TOP + PLOT_H + 14}>{c.short}</text>
 		{/each}
 		<!-- one line per class over the probes, markers for every decoder -->
 		{#each classNames as _, k}
 			<polyline class="line" points={lines[k]} style:stroke={classColor(k, theme.dark)} />
 		{/each}
-		{#each readout.columns as c, i}
+		{#each columns as c, i}
 			{#each classNames as _, k}
 				<circle class="marker" cx={xOf(i)} cy={yOf(c.probs.get(row, k))} r="4" style:fill={classColor(k, theme.dark)} />
 			{/each}
@@ -188,7 +190,7 @@
 		{/each}
 		<!-- test accuracy per decoder -->
 		<text class="tick" x={LEFT - 6} y={accTop + ACC_H - 2}>acc.</text>
-		{#each readout.columns as c, i}
+		{#each columns as c, i}
 			{@const h = Number.isNaN(c.accuracy) ? 0 : c.accuracy * ACC_H}
 			<rect class="accuracy" x={xOf(i) - 8} y={accTop + ACC_H - h} width="16" height={Math.max(h, 1)} rx="2" />
 			{#if i === readout.current || i === hovered}
@@ -196,7 +198,7 @@
 			{/if}
 		{/each}
 		<!-- hit targets: a whole column per decoder -->
-		{#each readout.columns as c, i}
+		{#each columns as c, i}
 			<rect
 				class="hit"
 				x={xOf(i) - COL_W / 2}

@@ -62,8 +62,10 @@
 		<button onclick={remove}>Remove</button>
 	{/if}
 	<button onclick={() => app.resample()}>Resample</button>
-	<button onclick={() => (app.plotting = true)} disabled={dataset.feature_names.length < 2} data-testid="plot"
-		title={dataset.feature_names.length < 2 ? 'The plot needs at least two features' : 'The rows and the decision regions in a plot of two features'}>
+	<button onclick={() => (app.plotting = true)} disabled={dataset.feature_names.length < 2 || dataset.task === 'regression'}
+		data-testid="plot"
+		title={dataset.task === 'regression' ? 'The plot is not available for regression yet'
+			: dataset.feature_names.length < 2 ? 'The plot needs at least two features' : 'The rows and the decision regions in a plot of two features'}>
 		Plot
 	</button>
 	<span class="muted" data-testid="sample">sample {app.sample + 1} / {dataset.samples.length}</span>

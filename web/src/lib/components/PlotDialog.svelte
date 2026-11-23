@@ -11,8 +11,8 @@
 	import { REGION_PAD, REGION_RES, extent, gridRows, sliceValues } from '#lib/regions.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
 	import { Regions, type RegionRequest } from '#lib/state/regions.svelte.ts';
-	import { lensWords, logitLens } from '#lib/structure.ts';
-	import { at, fill } from '#lib/tensor.ts';
+	import { decoderNames, lensWords, logitLens, taskOf } from '#lib/structure.ts';
+	import { at } from '#lib/tensor.ts';
 	import ClassLegend from '#lib/viz/ClassLegend.svelte';
 	import { classColor } from '#lib/viz/colors.ts';
 	import Scatter from '#lib/viz/Scatter.svelte';
@@ -59,10 +59,14 @@
 	const lens = $derived(structure ? logitLens(structure) : null);
 	const words = $derived(structure ? lensWords(structure) : null);
 	const shownLayer = $derived(layer !== null && lens && layer < lens.count ? layer : null);
-	const probsName = $derived(structure && (shownLayer === null ? structure.final.probs : fill(lens!.lens.probs, shownLayer)));
-	const accuracyName = $derived(
-		structure && (shownLayer === null ? structure.final.accuracy : fill(lens!.lens.accuracy, shownLayer))
+	// the shown decoder's class outputs (the plot shows classifiers; regression has no Plot yet)
+	const decoder = $derived(
+		structure && taskOf(structure) === 'classification'
+			? decoderNames(structure).find((d) => d.layer === shownLayer)?.names
+			: undefined
 	);
+	const probsName = $derived(decoder?.probs);
+	const accuracyName = $derived(decoder?.accuracy);
 
 	const input = $derived(result?.input);
 	const t = $derived(result?.trainSize ?? 0);

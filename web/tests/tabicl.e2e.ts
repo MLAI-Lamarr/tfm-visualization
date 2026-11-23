@@ -78,3 +78,53 @@ test('TabICLv2 classifier: column and row sections, cells, QASSMax breakdown', a
 	await page.keyboard.press('Escape');
 	expect(errors).toEqual([]);
 });
+
+test('regression: switching the task, numbers in the table, intervals, R² and the predicted distribution', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+
+	await page.goto('/');
+	await upToDate(page);
+	await page.getByTestId('task').selectOption('regression');
+	await expect(page).toHaveURL(/task=regression/);
+	await upToDate(page);
+	await expect(options(page, 'model')).toHaveText(['TabICLv2']);
+	await expect(page.getByTestId('model')).toHaveValue('tabicl_v2_regressor');
+	await expect(page.getByTestId('dataset')).toHaveValue('diabetes');
+	await expect(page.getByTestId('plot')).toBeDisabled();
+
+	// y and ŷ are numbers; train rows have no ŷ
+	const testRow = page.locator('tbody tr.test').first();
+	await expect(testRow.locator('td.pred')).toHaveText(/^\s*-?\d+(\.\d+)?\s*$/);
+	await expect(testRow.locator('td.pred')).toHaveAttribute('title', /10–90% interval \[/);
+
+	// the prediction column draws an interval per test row; the lens footer is R²
+	const final = section(page, 'final');
+	await expect(final.locator('svg.row[data-row="50"] .band')).toHaveCount(1);
+	await expect(final.locator('svg.row[data-row="0"] .train')).toHaveCount(0); // row 0 sits in the collapsed gap
+	await expect(final.locator('[data-col="logit-lens"] .footer text')).toHaveText('R²');
+	await expect(page.locator('.navigator .note')).toContainText('lens R²');
+
+	// a click on the prediction opens the decoder readout: distribution, verdict, trajectory
+	await final.locator('svg.row[data-row="50"]').click();
+	const dialog = page.getByTestId('row-dialog');
+	await expect(dialog.locator('h2')).toHaveText('Prediction · Prediction');
+	await expect(dialog.getByTestId('distribution').locator('polyline')).toHaveCount(1);
+	await expect(dialog.getByTestId('verdict')).toContainText('ŷ =');
+	await expect(dialog.getByTestId('verdict')).toContainText('10–90%');
+	await expect(dialog.getByTestId('trajectory').locator('circle.marker')).toHaveCount(13);
+	await dialog.getByTestId('trajectory').locator('rect.hit').nth(4).click();
+	await expect(dialog.locator('h2')).toHaveText('Logit lens · layer 5 lens');
+	await page.keyboard.press('Escape');
+
+	// the split keeps two rows on each side
+	const handle = page.locator('[data-split-handle]');
+	await expect(handle).toHaveAttribute('aria-valuemin', '2');
+	await expect(handle).toHaveAttribute('aria-valuemax', '58');
+	await handle.focus();
+	for (let i = 0; i < 3; i++) await page.keyboard.press('PageDown');
+	await expect(page.getByTestId('split')).toHaveText('58 train · 2 test');
+	await upToDate(page);
+	expect(errors).toEqual([]);
+});

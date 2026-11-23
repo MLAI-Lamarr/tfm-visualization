@@ -63,6 +63,10 @@ export function rowView(kind: Kind, t: TensorData, sel: Selection): MatrixView |
 		case 'class_probs':
 		case 'residual_add':
 			return d.length === 3 ? rowMatrix(t) : null;
+		case 'target_values': // (rows, batch): one value per row
+			return d.length === 2 ? { rows: d[0], cols: 1, get: (r) => at(t, r, 0) } : null;
+		case 'quantiles': // (rows, batch, quantiles)
+			return d.length === 3 ? rowMatrix(t) : null;
 		case 'head_vectors':
 		case 'query':
 		case 'key':

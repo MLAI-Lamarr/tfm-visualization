@@ -1,7 +1,7 @@
 /** Lookups in a manifest's structure spec (tfm_viz/structure.py), no computation. */
 import { nr } from '#lib/numbering.ts';
-import { at } from '#lib/tensor.ts';
-import type { Kind, LensSource, LogitLens, Section, Stage, Structure, Tensors } from '#lib/types.ts';
+import { at, fill } from '#lib/tensor.ts';
+import type { Kind, LensSource, LogitLens, Section, Stage, Structure, Task, TensorData, Tensors } from '#lib/types.ts';
 
 /** how many layers a per-layer section has (0 for other sections) */
 export const layerCount = (section: Section): number => (section.per_layer ? (section.layers?.count ?? 0) : 0);
@@ -22,6 +22,84 @@ export function logitLens(structure: Structure): { lens: LogitLens; section: Sec
 	const lens = structure.logit_lens;
 	const section = lens && structure.sections.find((s) => s.id === lens.section);
 	return lens && section ? { lens, section, count: layerCount(section) } : null;
+}
+
+/** what the model predicts (absent in older manifests = classification) */
+export const taskOf = (structure: Structure): Task => structure.task ?? 'classification';
+
+/** One decoder's readout over all rows: a layer's logit-lens decoder (`layer`) or the final decoder (null) */
+export type Decoder =
+	| {
+			task: 'classification';
+			layer: number | null;
+			/** (rows, batch, classes) */
+			probs: TensorData;
+			/** test accuracy, NaN without labelled test rows */
+			accuracy: number;
+			/** (rows, batch) the graph's predicted class: the final decoder only */
+			pred: TensorData | null;
+	  }
+	| {
+			task: 'regression';
+			layer: number | null;
+			/** (rows, batch) ŷ = the mean of the quantiles, and the 10% / 90% quantiles, in target units */
+			pred: TensorData;
+			lower: TensorData;
+			upper: TensorData;
+			/** (rows, batch, quantiles) ascending */
+			quantiles: TensorData;
+			/** (rows, batch): the final decoder only */
+			median: TensorData | null;
+			/** over the labelled test rows, NaN without */
+			r2: number;
+			rmse: number;
+	  };
+
+/** The output names of every logit-lens decoder (L1 … Ln) and the final decoder (last), by task */
+export function decoderNames(structure: Structure): { layer: number | null; names: Record<string, string> }[] {
+	const info = logitLens(structure);
+	const { section: _section, source: _source, ...lens } = info?.lens ?? { section: '', source: 'trained' };
+	return [
+		...Array.from({ length: info?.count ?? 0 }, (_, l) => ({
+			layer: l as number | null,
+			names: Object.fromEntries(Object.entries(lens).map(([key, name]) => [key, fill(name as string, l)]))
+		})),
+		{ layer: null, names: { ...structure.final } as Record<string, string> }
+	];
+}
+
+/** Every decoder's outputs, indexed from the run's outputs (L1 … Ln, then the final decoder) */
+export function decoders(structure: Structure, outputs: Tensors): Decoder[] {
+	const regression = taskOf(structure) === 'regression';
+	return decoderNames(structure).map(({ layer, names }): Decoder => {
+		const final = layer === null;
+		return regression
+			? {
+					task: 'regression',
+					layer,
+					pred: outputs[names.pred],
+					lower: outputs[names.lower],
+					upper: outputs[names.upper],
+					quantiles: outputs[names.quantiles],
+					median: final ? outputs[names.median] : null,
+					r2: at(outputs[names.r2], 0),
+					rmse: at(outputs[names.rmse], 0)
+				}
+			: {
+					task: 'classification',
+					layer,
+					probs: outputs[names.probs],
+					accuracy: at(outputs[names.accuracy], 0),
+					pred: final ? outputs[names.pred] : null
+				};
+	});
+}
+
+/** The regression decoder whose quantiles are output `name` (a quantiles stage's summary), or undefined */
+export function quantileDecoder(structure: Structure, outputs: Tensors, name: string) {
+	const index = decoderNames(structure).findIndex((d) => d.names.quantiles === name);
+	const decoder = index < 0 ? undefined : decoders(structure, outputs)[index];
+	return decoder?.task === 'regression' ? decoder : undefined;
 }
 
 /** a stage with a residual (skip connection): its `x` input, else undefined (add & norm, residual add) */
@@ -46,12 +124,21 @@ export const LENS_WORDS: Record<LensSource, LensWords> = {
 	final_head: {
 		noun: 'lens',
 		what: (layer) => `the model's own final head applied to layer ${layer}'s output (untrained: the raw logit lens)`,
-		formula: (layer) => `p = \\operatorname{softmax}(\\operatorname{head}(\\operatorname{RMSNorm}(x_{${layer}})))`
+		formula: (layer) => `p = \\operatorname{softmax}(\\operatorname{head}(\\operatorname{norm}(x_{${layer}})))`
 	}
 };
 
-/** the words for the structure's logit lens (a trained probe's if it has none) */
-export const lensWords = (structure: Structure): LensWords => LENS_WORDS[structure.logit_lens?.source ?? 'trained'];
+/** a regression model's own head per layer: sorted quantiles in target units */
+const REGRESSION_HEAD = (layer: number | string) =>
+	`q = \\operatorname{sort}(\\operatorname{head}(\\operatorname{norm}(x_{${layer}}))) \\cdot \\sigma_y + \\mu_y`;
+
+/** the words for the structure's logit lens (a trained probe's if it has none); the formula follows the task */
+export function lensWords(structure: Structure): LensWords {
+	const words = LENS_WORDS[structure.logit_lens?.source ?? 'trained'];
+	return taskOf(structure) === 'regression' && structure.logit_lens?.source === 'final_head'
+		? { ...words, formula: REGRESSION_HEAD }
+		: words;
+}
 
 /**
  * The shape kind of a stage's output: a residual add has the shape of its x (followed back through

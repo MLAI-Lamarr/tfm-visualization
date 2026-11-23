@@ -99,3 +99,10 @@ export function gradient(kind: ScaleKind, dark: boolean): string {
 	const stops = (kind === 'sequential' ? SEQUENTIAL : DIVERGING)[mode(dark)];
 	return `linear-gradient(to right, ${stops.join(', ')})`;
 }
+
+/** The CSS color at position t ∈ [0, 1] of a scale (NaN = the lowest) */
+export function scaleColor(kind: ScaleKind, t: number, dark: boolean): string {
+	const table = LUTS[kind][mode(dark)];
+	const i = Number.isNaN(t) ? 0 : Math.round(255 * Math.min(1, Math.max(0, t))) * 3;
+	return `rgb(${table[i]}, ${table[i + 1]}, ${table[i + 2]})`;
+}

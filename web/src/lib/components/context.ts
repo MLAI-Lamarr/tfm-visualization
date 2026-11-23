@@ -1,7 +1,7 @@
 import type { RenderContext } from '#lib/renderers/props.ts';
 import type { App } from '#lib/state/app.svelte.ts';
 import { nr } from '#lib/numbering.ts';
-import { cellLabel, shapeKind, tokenLabel } from '#lib/structure.ts';
+import { cellLabel, quantileDecoder, shapeKind, tokenLabel } from '#lib/structure.ts';
 import type { Section } from '#lib/types.ts';
 
 /** The render context for the latest result, in `section` (its head). In a flow column (`flow`), a click on
@@ -27,6 +27,9 @@ export function renderContext(app: App, large: boolean, scale = 1, section?: Sec
 		pick: (row, from) => app.pick(row, from),
 		pinnedFrom: app.pinnedFrom,
 		setHover: (row) => (app.hover = row),
+		labels: app.labels,
+		target: app.targetScale,
+		summary: (stage) => quantileDecoder(app.manifest!.structure, app.result!.outputs, stage.output),
 		large,
 		scale,
 		inspect:

@@ -75,20 +75,34 @@ export interface Section {
 	tokens?: { readout: number };
 }
 
-/** A class readout per layer of a per-layer section ("{layer}" in the output names) */
-export interface LogitLens {
-	section: string;
-	source: LensSource;
+/** A classification decoder's outputs: class probabilities and test accuracy (the final one also the predicted class) */
+export interface ClassOutputs {
 	probs: string;
 	accuracy: string;
 }
+
+/** A regression decoder's outputs: ŷ (the mean of the quantiles), the 10% / 90% quantiles, the sorted
+ * quantiles in target units, test R² and RMSE (the final one also the median) */
+export interface RegressionOutputs {
+	pred: string;
+	lower: string;
+	upper: string;
+	quantiles: string;
+	r2: string;
+	rmse: string;
+}
+
+/** A readout per layer of a per-layer section ("{layer}" in the output names); its keys follow the task */
+export type LogitLens = { section: string; source: LensSource } & (ClassOutputs | RegressionOutputs);
 
 export interface Structure {
 	/** absent = classification */
 	task?: Task;
 	inputs: Record<string, InputBinding>;
-	limits: { max_features: number; max_classes: number };
-	final: { probs: string; pred: string; accuracy: string };
+	/** max_classes: classifiers only */
+	limits: { max_features: number; max_classes?: number };
+	/** the final decoder's outputs, by task */
+	final: (ClassOutputs & { pred: string }) | (RegressionOutputs & { median: string });
 	logit_lens?: LogitLens;
 	/** models with one token per feature group: the outputs (batch, cells, group) original feature
 	 * index of each cell's members (-1 = unused cell) and (batch,) the number of valid cells */

@@ -19,7 +19,8 @@ import {
 import { Engine } from '#lib/engine/engine.ts';
 import { buildFeeds, type InputValues } from '#lib/feeds.ts';
 import type { RowTarget } from '#lib/rowview.ts';
-import { clampTrainSize, minTrainSize } from '#lib/split.ts';
+import { clampTrainSize, lowestTrainSize } from '#lib/split.ts';
+import { targetScale, type TargetScale } from '#lib/viz/target.ts';
 import type { Selection } from '#lib/renderers/views.ts';
 import { cells, logitLens, type Cells } from '#lib/structure.ts';
 import type { Dataset, DatasetEntry, Manifest, ModelEntry, Section, Stage, Task, Tensors } from '#lib/types.ts';
@@ -162,6 +163,14 @@ export class App {
 		return this.dataset?.samples[this.sample].labels ?? [];
 	}
 
+	/** The loaded model predicts a number per row (its labels are targets) */
+	get regression(): boolean {
+		return this.manifest?.structure.task === 'regression';
+	}
+
+	/** One color scale for the sample's targets (regression; display only) */
+	targetScale = $derived.by((): TargetScale => targetScale(this.labels));
+
 	/** The rows as listed: BORDER_ROWS on each side of the split, the rest collapsed unless expanded (derived:
 	 * the same array until they change, so hovering a row doesn't redraw the columns) */
 	rowLines = $derived.by((): RowLine[] => {
@@ -294,7 +303,7 @@ export class App {
 		if (dataset.feature_names.length > limits.max_features) {
 			return `The model accepts at most ${limits.max_features} features.`;
 		}
-		if (dataset.class_names.length > limits.max_classes) {
+		if (limits.max_classes !== undefined && dataset.class_names.length > limits.max_classes) {
 			return `The model accepts at most ${limits.max_classes} classes.`;
 		}
 		if (this.trainSize < 1 || this.trainSize >= this.rows.length) return 'Need at least one train and one test row.';
@@ -457,14 +466,15 @@ export class App {
 		this.changed();
 	}
 
-	/** The smallest train size: every class keeps a train row (#lib/split.ts) */
+	/** The smallest train size: every class keeps a train row, or two rows for regression (#lib/split.ts) */
 	get minTrainSize(): number {
-		return minTrainSize(this.labels);
+		return lowestTrainSize(this.labels, this.dataset?.task === 'regression');
 	}
 
-	/** Move the train/test border; clamped so every class keeps a train row and one test row is left */
+	/** Move the train/test border; clamped so every class keeps a train row and one test row is left (regression:
+	 * two rows on each side) */
 	setTrainSize(trainSize: number) {
-		const clamped = clampTrainSize(trainSize, this.labels);
+		const clamped = clampTrainSize(trainSize, this.labels, this.dataset?.task === 'regression');
 		if (clamped === this.trainSize) return;
 		this.trainSize = clamped;
 		this.changed();

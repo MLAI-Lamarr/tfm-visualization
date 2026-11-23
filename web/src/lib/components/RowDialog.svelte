@@ -16,6 +16,8 @@
 	import { formatValue } from '#lib/viz/domain.ts';
 	import Heatmap from '#lib/viz/Heatmap.svelte';
 	import ReadoutView from './ReadoutView.svelte';
+	import RegressionReadout from './RegressionReadout.svelte';
+	import { formatTarget } from '#lib/viz/target.ts';
 	import SpectrumLegend from '#lib/viz/SpectrumLegend.svelte';
 	import { theme } from '#lib/viz/theme.svelte.ts';
 	import Tooltip from '#lib/viz/Tooltip.svelte';
@@ -146,6 +148,16 @@
 			<span class="count">the same for every row</span>
 			<div class="mask-legend"><span class="key"></span> kept <span class="key dropped"></span> dropped</div>
 		</div>
+	{:else if app.dataset!.task === 'regression'}
+		{@const v = app.labels[row]}
+		<div class="cells" style:height="{height}px">
+			<span class="swatch" style:width="{COLUMN_W}px" style:height="{COLUMN_W}px"
+				style:background={app.targetScale.color(v, theme.dark)}></span>
+		</div>
+		<div class="foot">
+			<span class="label">{formatTarget(v)}</span>
+			<span class="count">{train ? 'part of the input' : 'test row: not seen by the model, only used for R² and RMSE'}</span>
+		</div>
 	{:else}
 		{@const k = app.labels[row]}
 		<div class="cells" style:height="{height}px">
@@ -204,9 +216,15 @@
 		{#if computation.readout}
 			{@const decoderInput = computation.inputs[0]}
 			{#snippet readoutInput(h: number)}{@render termColumn(decoderInput, 'input', h)}{/snippet}
-			<ReadoutView readout={computation.readout} {row} {train} label={app.labels[row]} {classNames}
-				dims={decoderInput.value.kind === 'vector' ? decoderInput.value.view.cols : 0} input={readoutInput}
-				show={(target) => app.inspect(row, target)} />
+			{#if computation.readout.task === 'regression'}
+				<RegressionReadout readout={computation.readout} {row} {train} label={app.labels[row]} scale={app.targetScale}
+					dims={decoderInput.value.kind === 'vector' ? decoderInput.value.view.cols : 0} input={readoutInput}
+					show={(target) => app.inspect(row, target)} />
+			{:else}
+				<ReadoutView readout={computation.readout} {row} {train} label={app.labels[row]} {classNames}
+					dims={decoderInput.value.kind === 'vector' ? decoderInput.value.view.cols : 0} input={readoutInput}
+					show={(target) => app.inspect(row, target)} />
+			{/if}
 		{:else}
 		<div class="flow">
 			{#each groups as group, i (group.id)}

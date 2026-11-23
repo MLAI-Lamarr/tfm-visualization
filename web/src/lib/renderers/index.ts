@@ -9,20 +9,19 @@ import HeadMatrix from './HeadMatrix.svelte';
 import HeadScalars from './HeadScalars.svelte';
 import InducedMatrix from './InducedMatrix.svelte';
 import PointMatrix from './PointMatrix.svelte';
+import Quantiles from './Quantiles.svelte';
 import type { RendererProps } from './props.ts';
 import RowAttention from './RowAttention.svelte';
 import RowMatrix from './RowMatrix.svelte';
 import TokenAttention from './TokenAttention.svelte';
-import Unavailable from './Unavailable.svelte';
 
 export const RENDERERS: Record<Kind, Component<RendererProps>> = {
 	row_vectors: RowMatrix,
 	feature_mask: FeatureMask,
 	head_vectors: HeadMatrix,
 	class_probs: ClassProbs,
-	// regression kinds (TabICLv2): their renderers come with the regression frontend
-	target_values: Unavailable,
-	quantiles: Unavailable,
+	target_values: RowMatrix, // one value per row (views.ts rowView)
+	quantiles: Quantiles,
 	head_channels: HeadChannels,
 	query: HeadMatrix,
 	key: HeadMatrix,
