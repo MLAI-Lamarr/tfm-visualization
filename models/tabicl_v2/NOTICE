@@ -9,7 +9,20 @@ BSD 3-Clause License (see LICENSE).
 
   Copyright (c) 2025, Soda team @ Inria
 
-Changes: TODO (filled in with the port in step 2).
+Changes: reduced to the released v2 configuration on numerical features (feature grouping "same",
+target-aware non-affine column embedding, pre-norm, QASSMax "qassmax-mlp-elementwise", split-half RoPE)
+for at most 10 classes or regression (no mixed-radix ensembles, hierarchical classification, KV / repr
+caches, InferenceManager batching and offloading, flash attention, training paths, other SSMax or RoPE
+variants); attention computed by hand (q kᵀ / √d, softmax, context) to expose per-head maps and every
+step of the query scaling; the train/test split and the number of valid columns given as tensors and
+applied as masks, the SSMax length as a tensor; the 4 CLS placeholder columns are not run through the
+column embedding (their output is overwritten upstream); one-hot label encoding by comparison; every
+row is a query in every layer; broadcasts and positions computed from the data (not .expand() / arange
+of a shape) so the traced ONNX graph keeps its sizes dynamic; named nn.Identity hook points added;
+preprocessing (SimpleImputer, UniqueFeatureFilter, CustomStandardScaler, OutlierRemover of one
+ensemble member with normalization "none" and no feature or class shuffle, and the regressor's target
+StandardScaler) ported to reference functions and to nn.Modules that remove dropped columns with a
+gather instead of data-dependent slicing.
 
 The checkpoints are not part of this package. They are downloaded from
 https://huggingface.co/jingang/TabICL (revision 4dcd344ece2c00be9e831fdd35bed57b5ad83e19:
