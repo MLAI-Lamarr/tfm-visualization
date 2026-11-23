@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "tfm_tabpfn_v1",
     "tfm_kumo_tabular",
+    "tfm_tabicl_v2",
     "torch>=2.6",
     "onnx>=1.17",
     "onnxruntime>=1.20",
@@ -22,6 +23,7 @@ dev = [
 # upstream code for the reference fixtures only (scripts/make_reference_*.py); never imported by tfm_viz or models/
 reference = [
     "structured-data-models @ git+https://github.com/NVIDIA/structured-data-models@30564cd83796bdb66494cbb5a5b6edd2fd2b3bad",
+    "tabicl==2.2.0",
 ]
 
 [build-system]
@@ -40,6 +42,7 @@ members = ["models/*"]
 [tool.uv.sources]
 tfm_tabpfn_v1 = { workspace = true }
 tfm_kumo_tabular = { workspace = true }
+tfm_tabicl_v2 = { workspace = true }
 torch = { index = "pytorch-cpu" }
 
 [[tool.uv.index]]
