@@ -12,12 +12,17 @@ import type { RendererProps } from './props.ts';
 import RowAttention from './RowAttention.svelte';
 import RowMatrix from './RowMatrix.svelte';
 import TokenAttention from './TokenAttention.svelte';
+import Unavailable from './Unavailable.svelte';
 
 export const RENDERERS: Record<Kind, Component<RendererProps>> = {
 	row_vectors: RowMatrix,
 	feature_mask: FeatureMask,
 	head_vectors: HeadMatrix,
 	class_probs: ClassProbs,
+	// regression and per-channel kinds (TabICLv2): their renderers come with the regression frontend
+	target_values: Unavailable,
+	quantiles: Unavailable,
+	head_channels: Unavailable,
 	query: HeadMatrix,
 	key: HeadMatrix,
 	value: HeadMatrix,

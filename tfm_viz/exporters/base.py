@@ -14,6 +14,9 @@ class ExportSpec:
     output_names: list[str]
     dynamic_axes: dict[str, dict[int, str]]
     metadata: dict = field(default_factory=dict)  # copied into manifest.json
+    # export_onnx.py --check: |onnx - torch| <= atol + rtol * max|torch| per float output (float32 drift
+    # grows with a tensor's scale); a model whose tests measured more drift declares it here
+    check_tolerance: tuple[float, float] = (1e-4, 1e-5)
 
     @property
     def input_names(self) -> list[str]:
@@ -44,7 +47,9 @@ class Hook:
     (kumo_tabular.HOOKS): `module` is the hook point's path (register it with HookCapture under that
     path), `axes` the output's axis names (structure.py KINDS order; dynamic ones via
     dynamic_axes_from), `permute` reorders the model's layout into those axes (None = as is),
-    `reshape` = "heads" turns (batch, [rows,] heads, 1, 1) per-head scalars into (batch, heads)."""
+    `reshape` = "heads" turns (batch, [rows,] heads, 1, 1) per-head scalars into (batch, heads),
+    "head_channels" turns (batch, [cells,] heads, 1, dim) per-head vectors into (batch, heads, dim)
+    (the first cell's: they are the same for every cell)."""
 
     name: str
     module: str
@@ -58,6 +63,8 @@ def take(captured: torch.Tensor, hook: Hook) -> torch.Tensor:
     t = captured.permute(hook.permute) if hook.permute else captured
     if hook.reshape == "heads":
         t = t[:, :, 0, 0] if t.dim() == 4 else t[:, 0, :, 0, 0]
+    elif hook.reshape == "head_channels":
+        t = t[:, :, 0, :] if t.dim() == 4 else t[:, 0, :, 0, :]
     return t
 
 

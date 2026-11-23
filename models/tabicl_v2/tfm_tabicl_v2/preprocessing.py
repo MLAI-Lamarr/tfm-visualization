@@ -34,7 +34,7 @@ def masked_mean(x: Tensor, mask: Tensor) -> tuple[Tensor, Tensor]:
     return torch.where(count > 0, total / count.clamp(min=1), 0.0), count
 
 
-def masked_std(x: Tensor, mask: Tensor, mean: Tensor, count: Tensor, ddof: int) -> Tensor:
+def masked_std(x: Tensor, mask: Tensor, mean: Tensor, count: Tensor, ddof: int | Tensor) -> Tensor:
     """Standard deviation over dim -2 where mask is True; ddof=1 needs at least two entries (else 0)."""
     var = torch.where(mask, (x - mean).square(), 0.0).sum(dim=-2, keepdim=True)
     return (var / (count - ddof).clamp(min=1)).sqrt()
@@ -51,7 +51,7 @@ def outlier_bounds(x: Tensor, train: Tensor) -> tuple[Tensor, Tensor]:
     within the first mean ± 4 std."""
     def stats(mask):
         mean, count = masked_mean(x, mask)
-        ddof = 1 if train.sum() > 1 else 0
+        ddof = (train.sum() > 1).long()  # a tensor: the split is dynamic in the graph
         return mean, masked_std(x, mask, mean, count, ddof).clamp(min=MIN_STD)
 
     mean, std = stats(train)

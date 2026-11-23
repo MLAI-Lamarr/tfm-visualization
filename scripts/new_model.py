@@ -177,12 +177,11 @@ from tfm_viz import WEIGHTS_DIR
 from tfm_viz.data import sample_task
 from tfm_viz.exporters.base import ExportSpec, Hook, HookCapture, dynamic_axes_from, take
 from tfm_viz.exporters.readout import READOUT_SUFFIXES, readouts
-from tfm_viz.structure import SECTION_INPUT, attention_stages, stage
+from tfm_viz.structure import MAX_FEATURES, SECTION_INPUT, attention_stages, stage
 
 CHECKPOINT = WEIGHTS_DIR / "$name" / "TODO.ckpt"
 NUM_LAYERS = 0  # TODO
 NUM_HEADS = 0  # TODO
-MAX_FEATURES = 0  # TODO: what the model takes, and what keeps a run's outputs affordable
 MAX_CLASSES = 10
 SOFTMAX_TEMPERATURE = 1.0  # TODO: upstream's
 

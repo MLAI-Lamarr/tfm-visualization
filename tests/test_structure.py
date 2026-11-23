@@ -9,7 +9,8 @@ import torch
 
 from tfm_viz import ROOT
 from tfm_viz.exporters import REGISTRY
-from tfm_viz.structure import INPUT_BINDINGS, KINDS, LENS_SOURCES, MODULES, SECTION_ROLES, stage, validate_structure
+from tfm_viz.structure import (INPUT_BINDINGS, KINDS, LENS_SOURCES, MAX_FEATURES, MODULES, SECTION_ROLES, TASKS, stage,
+                               validate_structure)
 
 TYPES_TS = ROOT / "web" / "src" / "lib" / "types.ts"
 
@@ -33,7 +34,7 @@ def test_structure_matches_graph(model):
 
 @pytest.mark.parametrize("name, values", [("Kind", KINDS), ("Slot", {s for _, slots in KINDS.values() for s in slots}),
                                           ("SectionRole", SECTION_ROLES), ("InputBinding", INPUT_BINDINGS),
-                                          ("LensSource", LENS_SOURCES), ("Module", MODULES)])
+                                          ("LensSource", LENS_SOURCES), ("Module", MODULES), ("Task", TASKS)])
 def test_frontend_knows_vocabulary(name, values):
     assert ts_union(name) == set(values)
 
@@ -93,3 +94,43 @@ def test_validate_structure_checks_modules():
                for e in errors([s for s in good if s["module"] != "compression"], MODULES))
     assert any("is titled 'ICL layer', not 'Layer'" in e
                for e in errors([good[0], section("d", "icl", "Layer", True), good[4]]))
+
+
+def minimal(task: str, final: dict, lens: dict | None = None, limits: dict | None = None) -> dict:
+    sections = [{"id": m, "title": "ICL layer" if m == "icl" else m, "role": "layer", "module": m,
+                 "per_layer": m == "icl", "layers": {"count": 2, "heads": 1}, "stages": []}
+                for m in ("input", "icl", "output")]
+    structure = {"task": task, "inputs": {}, "final": final, "limits": limits or {"max_features": 4},
+                 "modules": {m: {"description": m} for m in ("input", "icl", "output")}, "sections": sections}
+    if lens is not None:
+        structure["logit_lens"] = {"section": "icl", "source": "final_head", **lens}
+    return structure
+
+
+def test_validate_structure_checks_the_readout_keys_of_the_task():
+    regression = {k: k for k in ("pred", "median", "lower", "upper", "quantiles", "r2", "rmse")}
+    ranks = {**{k: 2 for k in regression}, "q_{layer}": 3, "p_0": 2, "p_1": 2}
+    assert validate_structure(minimal("regression", regression), [], ranks) == []
+    errors = validate_structure(minimal("regression", {"probs": "pred", "pred": "pred", "accuracy": "pred"}), [], ranks)
+    assert any("final: no 'quantiles' (regression)" in e for e in errors)
+    errors = validate_structure(minimal("regression", regression, {"pred": "p_{layer}"}), [], ranks)
+    assert any("logit_lens: no 'r2' (regression)" in e for e in errors)
+    assert any("unknown task 'ranking'" in e for e in validate_structure(minimal("ranking", regression), [], ranks))
+
+
+def test_validate_structure_enforces_the_global_feature_cap():
+    final = {"probs": "p", "pred": "p", "accuracy": "p"}
+    errors = validate_structure(minimal("classification", final, limits={"max_features": MAX_FEATURES + 1}), [], {"p": 1})
+    assert any("the global feature cap" in e for e in errors)
+
+
+def test_per_layer_titles_may_name_a_part():
+    final = {"probs": "p", "pred": "p", "accuracy": "p"}
+    structure = minimal("classification", final)
+    structure["sections"].insert(1, {"id": "c", "title": "Compression layer · columns", "role": "layer",
+                                     "module": "compression", "per_layer": True, "layers": {"count": 1, "heads": 1},
+                                     "stages": []})
+    structure["modules"]["compression"] = {"description": "c"}
+    assert validate_structure(structure, [], {"p": 1}) == []
+    structure["sections"][1]["title"] = "Compression block"
+    assert any("is titled 'Compression layer'" in e for e in validate_structure(structure, [], {"p": 1}))

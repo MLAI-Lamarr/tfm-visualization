@@ -3,7 +3,7 @@
     uv run python scripts/publish_web.py [--model tabpfn_v1 ...]
 
 Writes web/static/data/ (gitignored):
-  index.json                      {"models": [...], "datasets": [{name, title, group}, ...]}
+  index.json                      {"models": [{name, title, task}, ...], "datasets": [{name, title, group}, ...]}
   models/<model>/manifest.json    the export manifest plus "chunks" (the ONNX file's parts in
                                   order), "onnx_bytes" and "onnx_sha256" (the browser cache key)
   models/<model>/<model>.onnx.partN
@@ -62,8 +62,9 @@ def main() -> None:
         (datasets_dir / f"{name}.json").write_text(json.dumps(preset(spec), ensure_ascii=False, allow_nan=False))
     # REGISTRY order: the web app opens the first model (unless the URL names one)
     published = [m for m in REGISTRY if (DATA_DIR / "models" / m / "manifest.json").exists()]
-    models = [{"name": m, "title": json.loads((DATA_DIR / "models" / m / "manifest.json").read_text()).get("title", m)}
-              for m in published]
+    manifests = {m: json.loads((DATA_DIR / "models" / m / "manifest.json").read_text()) for m in published}
+    models = [{"name": m, "title": manifests[m].get("title", m),
+               "task": manifests[m]["structure"].get("task", "classification")} for m in published]
     index = {"models": models, "datasets": [index_entry(s) for s in specs.values()]}
     (DATA_DIR / "index.json").write_text(json.dumps(index, ensure_ascii=False))
     print(f"datasets: {', '.join(specs)}")

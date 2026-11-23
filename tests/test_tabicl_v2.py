@@ -286,3 +286,184 @@ def test_dropped_column_changes_nothing(models, variant):
     padded[:, t:, 5] = 9.0  # test values differ, the train rows decide
     atol = 1e-5 if variant == "classifier" else 1e-3  # target units
     close(pipeline(models[variant], variant, padded, y, t), pipeline(models[variant], variant, x, y, t), atol=atol)
+
+
+# --- the exported graph -------------------------------------------------------------------------
+
+from tfm_viz.exporters import tabicl_v2  # noqa: E402
+
+import onnx_parity  # noqa: E402
+
+VARIANT = {"classifier": tabicl_v2.CLASSIFIER, "regressor": tabicl_v2.REGRESSOR}
+# ONNX vs torch: onnxruntime's and torch's float32 kernels drift apart through the pre-norm stream (late
+# attention scores ~7 differ by up to 2.2e-4); quantiles in target units are covered by the relative part.
+ONNX_ATOL, ONNX_RTOL = tabicl_v2.ONNX_TOLERANCE
+
+
+@pytest.fixture(scope="module")
+def graphs(models):
+    return {v: VARIANT[v].graph(models[v]) for v in VARIANTS}
+
+
+def graph_inputs(variant: str, run: str, y: np.ndarray | None = None) -> dict[str, torch.Tensor]:
+    """The graph's (rows, batch, ...) inputs for a fixture run."""
+    y = ref(variant, run, "y").T if y is None else y
+    inputs = {"x": torch.from_numpy(ref(variant, run, "x_raw").transpose(1, 0, 2).copy()),
+              "y": torch.from_numpy(y.astype(np.float32).copy()), "train_size": torch.tensor(train_size(variant, run))}
+    if variant == "classifier":
+        inputs["num_classes"] = torch.tensor(int(ref(variant, run, "y").max()) + 1)
+    return inputs
+
+
+def run_graph(graph, inputs: dict[str, torch.Tensor]) -> dict[str, np.ndarray]:
+    with torch.no_grad():
+        return {k: v.numpy() for k, v in zip(graph.variant.output_names, graph(*inputs.values()))}
+
+
+@pytest.mark.parametrize("run", [run for v, run in RUNS if v == "classifier"])
+def test_classifier_graph_from_raw_features(graphs, run):
+    """Upstream's probabilities from raw features; the readout, the logit lens and accuracy."""
+    t, out = train_size("classifier", run), run_graph(graphs["classifier"], graph_inputs("classifier", run))
+    y, k = ref("classifier", run, "y").T, int(ref("classifier", run, "y").max()) + 1
+    for b in range(y.shape[1]):
+        close(out["final_probs"][t:, b, :k], ref("classifier", run, "probs", b))
+    assert np.all(out["final_probs"][..., k:] == 0)
+    for prefix in [f"layer_{l}_probe" for l in range(ICL_LAYERS)] + ["final"]:
+        expected = torch.from_numpy(out[f"{prefix}_logits"][..., :k] / 0.9).softmax(-1).numpy()
+        close(out[f"{prefix}_probs"][..., :k], expected, atol=1e-6)
+        np.testing.assert_array_equal(out[f"{prefix}_pred"], expected.argmax(-1))
+        close(out[f"{prefix}_accuracy"], (expected[t:].argmax(-1) == y[t:]).mean(axis=0), atol=1e-6)
+    # the raw logit lens of the last layer is the model's own prediction
+    np.testing.assert_array_equal(out[f"layer_{ICL_LAYERS - 1}_probe_logits"], out["final_logits"])
+
+
+@pytest.mark.parametrize("run", [run for v, run in RUNS if v == "regressor"])
+def test_regressor_graph_from_raw_features(graphs, run):
+    """Upstream's predict() from raw features (quantiles, mean, median, interval in target units); R² and
+    RMSE like sklearn; the logit lens."""
+    from sklearn.metrics import r2_score
+
+    t, out = train_size("regressor", run), run_graph(graphs["regressor"], graph_inputs("regressor", run))
+    y = ref("regressor", run, "y").T
+    for b in range(y.shape[1]):
+        g = lambda key: ref("regressor", run, key, b)  # noqa: E731
+        unit = float(g("y_scale"))
+        close(out["final_quantiles"][t:, b], g("quantiles"), atol=ATOL * unit)
+        close(out["final_mean"][t:, b], g("mean"), atol=ATOL * unit)
+        close(out["final_median"][t:, b], g("median"), atol=ATOL * unit)
+        close(np.stack([out["final_lower"][t:, b], out["final_upper"][t:, b]], -1), g("interval"), atol=ATOL * unit)
+    for prefix in [f"layer_{l}_probe" for l in range(ICL_LAYERS)] + ["final"]:
+        q = out[f"{prefix}_quantiles"]
+        assert (np.diff(q, axis=-1) >= 0).all()
+        close(out[f"{prefix}_mean"], q.mean(-1), atol=1e-3)
+        for b in range(y.shape[1]):
+            pred = out[f"{prefix}_mean"][t:, b]
+            close(out[f"{prefix}_r2"][b], r2_score(y[t:, b], pred), atol=1e-4)
+            close(out[f"{prefix}_rmse"][b], np.sqrt(np.mean((y[t:, b] - pred) ** 2)), atol=1e-3)
+    np.testing.assert_array_equal(out[f"layer_{ICL_LAYERS - 1}_probe_quantiles"], out["final_quantiles"])
+    assert out["preprocess_target"].shape == y.shape
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_graph_ignores_test_labels(graphs, variant):
+    run = "iris" if variant == "classifier" else "diabetes"
+    inputs = graph_inputs(variant, run)
+    t = int(inputs["train_size"])
+    out = run_graph(graphs[variant], inputs)
+    inputs["y"][t:] = -1 if variant == "classifier" else np.nan
+    unknown = run_graph(graphs[variant], inputs)
+    main, metric = ("final_logits", "final_accuracy") if variant == "classifier" else ("final_quantiles", "final_r2")
+    np.testing.assert_array_equal(unknown[main], out[main])
+    assert np.isnan(unknown[metric]).all()
+    if variant == "regressor":
+        assert np.isnan(unknown["final_rmse"]).all()
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_graph_test_rows_in_chunks(graphs, variant):
+    """The web app's plot runs grid points as test rows in chunks next to the train rows: every prediction
+    (final and per lens) is the same as with all test rows at once."""
+    run = "wine_nan" if variant == "classifier" else "diabetes_nan"
+    inputs = graph_inputs(variant, run)
+    t, n = int(inputs["train_size"]), inputs["x"].shape[0]
+    whole = run_graph(graphs[variant], inputs)
+    middle = t + (n - t) // 2
+    suffix = "_probs" if variant == "classifier" else "_mean"
+    names = [name for name in graphs[variant].variant.output_names
+             if name == f"final{suffix}" or name.endswith(f"_probe{suffix}")]
+    for rows in (slice(t, middle), slice(middle, None)):
+        keep = torch.cat([torch.arange(t), torch.arange(n)[rows]])
+        part = run_graph(graphs[variant], {**inputs, "x": inputs["x"][keep], "y": inputs["y"][keep]})
+        for name in names:
+            close(part[name][t:], whole[name][rows], atol=1e-5 if variant == "classifier" else 1e-3)
+
+
+def test_graph_cell_features(graphs):
+    """Each cell's original features: groups c+1, c+2, c+4 (circular) over the kept features."""
+    out = run_graph(graphs["classifier"], graph_inputs("classifier", "wine_nan"))
+    for b in range(2):
+        kept = np.flatnonzero(out["preprocess_used_features"][b])
+        n = len(kept)
+        assert out["preprocess_num_columns"][b] == n == ref("classifier", "wine_nan", "x", b).shape[1]
+        expected = np.full((out["embedding_cell_features"].shape[1], 3), -1)
+        for c in range(n):
+            expected[c] = kept[[(c + s) % n for s in (1, 2, 4)]]
+        np.testing.assert_array_equal(out["embedding_cell_features"][b], expected)
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_graph_hooks_match_model(graphs, hooks, variant):
+    """The graph's outputs are the model's hook points, reordered rows first."""
+    run = "wine" if variant == "classifier" else "diabetes"
+    out = run_graph(graphs[variant], graph_inputs(variant, run))
+    h = hooks[variant, run, 0]
+    # the graph preprocesses in float32 itself (the hooks ran on upstream's float64 result)
+    close_stream(out["columns_2_output"][:, 0], h["col_embedder.tf_col.blocks.2.output"].transpose(1, 0, 2))
+    close(out["rows_1_probs"][:, 0], h["row_interactor.tf_row.blocks.1.attn.probs"])
+    close(out["columns_0_inducing_probs"][0], h["col_embedder.tf_col.blocks.0.multihead_attn1.attn.probs"])
+    close(out["layer_4_attn_q_base"][0], h["icl_predictor.tf_icl.blocks.4.attn.q_base"][:, 0], atol=1e-5)
+    close(out["columns_1_inducing_q_base"][0], h["col_embedder.tf_col.blocks.1.multihead_attn1.attn.q_base"][0, :, 0],
+          atol=1e-5)
+    close_stream(out["layer_7_output"][:, 0], h["icl_predictor.tf_icl.blocks.7.output"])
+
+
+@pytest.mark.parametrize("variant,run", RUNS)
+def test_graph_column_attention_rollout(graphs, variant, run):
+    """columns_0_attention = mean_h(rows <- points) @ mean_h(points <- train rows), with upstream's inducing map."""
+    t, out = train_size(variant, run), run_graph(graphs[variant], graph_inputs(variant, run))
+    rollout = out["columns_0_attention"]  # (B, cells, rows, rows)
+    for b in range(rollout.shape[0]):
+        inducing = ref(variant, run, "col0_inducing_probs", b)  # (cells, heads, points, train rows)
+        cells = inducing.shape[0]
+        expected = out["columns_0_probs"][b, :cells].mean(1) @ inducing.mean(1)
+        close(rollout[b, :cells, :, :t], expected)
+        close(rollout[b, :cells].sum(-1), np.ones(rollout.shape[2:3])[None].repeat(cells, 0), atol=1e-5)
+    assert (rollout[..., t:] == 0).all()
+
+
+@pytest.fixture(scope="module")
+def onnx_sessions(tmp_path_factory):
+    return {v: onnx_parity.onnx_session(VARIANT[v].build(), tmp_path_factory.mktemp(v)) for v in VARIANTS}
+
+
+@pytest.mark.parametrize("variant,dataset,rows,train_size,batch,features", [
+    ("classifier", "iris", 60, 50, 1, 4), ("classifier", "wine", 45, 20, 2, 12), ("classifier", "breast_cancer", 80, 60, 1, 7),
+    ("regressor", "diabetes", 60, 45, 1, 10), ("regressor", "diabetes", 35, 20, 2, 5), ("regressor", "breast_cancer", 70, 50, 1, 12),
+])
+def test_onnx_matches_torch(onnx_sessions, graphs, variant, dataset, rows, train_size, batch, features):
+    inputs = VARIANT[variant].sample_inputs(rows=rows, train_size=train_size, batch=batch, seed=7, dataset=dataset)
+    inputs["x"] = inputs["x"][..., :features].contiguous()
+    assert_onnx_matches_torch(onnx_sessions[variant], graphs[variant], inputs)
+
+
+@pytest.mark.parametrize("variant,run", [("classifier", "wine_nan"), ("regressor", "diabetes_nan")])
+def test_onnx_matches_torch_with_dropped_columns(onnx_sessions, graphs, variant, run):
+    """NaNs and members that keep different numbers of features."""
+    inputs = graph_inputs(variant, run)
+    assert np.isnan(inputs["x"].numpy()).any()
+    assert_onnx_matches_torch(onnx_sessions[variant], graphs[variant], inputs)
+
+
+def assert_onnx_matches_torch(session, graph, inputs: dict[str, torch.Tensor]) -> None:
+    onnx_parity.assert_onnx_matches_torch(session, graph, graph.variant.output_names, inputs, atol=ONNX_ATOL,
+                                          rtol=ONNX_RTOL, probs_atol=ATOL)

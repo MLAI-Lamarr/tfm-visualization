@@ -2,7 +2,7 @@
  * Shapes of the files scripts/publish_web.py writes to static/data/. The manifest's `structure`
  * says what the graph computes (see tfm_viz/structure.py); how it is shown is decided here, in
  * renderers/index.ts (kind -> renderer) and view.ts (section role -> presentation).
- * tests/test_structure.py checks that Kind, Slot, SectionRole, Module, LensSource and InputBinding match the Python side.
+ * tests/test_structure.py checks that Kind, Slot, SectionRole, Module, LensSource, InputBinding and Task match the Python side.
  */
 
 /** What an output tensor is (shape kinds) or how it was computed (operation kinds) */
@@ -11,6 +11,9 @@ export type Kind =
 	| 'feature_mask' // (batch, features) bool
 	| 'head_vectors' // (batch, heads, rows, dim)
 	| 'class_probs' // (rows, batch, classes)
+	| 'target_values' // (rows, batch) one number per row (regression target or prediction)
+	| 'quantiles' // (rows, batch, quantiles) a predicted distribution per row, ascending
+	| 'head_channels' // (batch, heads, dim) one vector per head (a per-channel scale)
 	| 'query' // (batch, heads, rows, dim)
 	| 'key'
 	| 'value'
@@ -39,7 +42,9 @@ export type Module = 'input' | 'compression' | 'icl' | 'output';
 /** Where a logit lens' per-layer readouts come from */
 export type LensSource = 'trained' | 'final_head';
 /** What a graph input means, i.e. how the UI fills it */
-export type InputBinding = 'features' | 'labels' | 'train_size' | 'num_classes' | 'default_layer_weights';
+export type InputBinding = 'features' | 'labels' | 'targets' | 'train_size' | 'num_classes' | 'default_layer_weights';
+/** What the model predicts */
+export type Task = 'classification' | 'regression';
 
 export interface Stage {
 	id: string;
@@ -79,6 +84,8 @@ export interface LogitLens {
 }
 
 export interface Structure {
+	/** absent = classification */
+	task?: Task;
 	inputs: Record<string, InputBinding>;
 	limits: { max_features: number; max_classes: number };
 	final: { probs: string; pred: string; accuracy: string };
