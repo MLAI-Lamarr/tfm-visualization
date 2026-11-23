@@ -9,7 +9,7 @@
 	import Tex from '#lib/viz/Tex.svelte';
 	import { nr } from '#lib/numbering.ts';
 	import { afterAttention, flowColumns } from '#lib/flow.ts';
-	import { cellLabel, headCount, shapeKind, tokenLabel } from '#lib/structure.ts';
+	import { cellLabel, headCount, sectionHeading, shapeKind, tokenLabel } from '#lib/structure.ts';
 	import { heatmapSize } from '#lib/renderers/props.ts';
 	import { PER_HEAD, RENDERERS } from '#lib/renderers/index.ts';
 	import { PER_CELL, PER_TOKEN, ROW_ATTENTION } from '#lib/renderers/views.ts';
@@ -73,7 +73,7 @@
 		<header>
 			<div>
 				<h2 id="stage-dialog-title">
-					{section.title}{section.per_layer ? ` ${nr(layer)}` : ''} · {stage?.title ??
+					{sectionHeading(section, layer)} · {stage?.title ??
 						qkv!.map((s) => s.title).join(' / ')}
 				</h2>
 				{#if stage?.formula && !attention}<div class="formula"><Tex tex={stage.formula} /></div>{/if}

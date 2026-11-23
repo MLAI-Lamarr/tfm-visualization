@@ -4,6 +4,7 @@ import type { Kind } from '#lib/types.ts';
 import AttentionMatrix from './AttentionMatrix.svelte';
 import ClassProbs from './ClassProbs.svelte';
 import FeatureMask from './FeatureMask.svelte';
+import HeadChannels from './HeadChannels.svelte';
 import HeadMatrix from './HeadMatrix.svelte';
 import HeadScalars from './HeadScalars.svelte';
 import InducedMatrix from './InducedMatrix.svelte';
@@ -19,10 +20,10 @@ export const RENDERERS: Record<Kind, Component<RendererProps>> = {
 	feature_mask: FeatureMask,
 	head_vectors: HeadMatrix,
 	class_probs: ClassProbs,
-	// regression and per-channel kinds (TabICLv2): their renderers come with the regression frontend
+	// regression kinds (TabICLv2): their renderers come with the regression frontend
 	target_values: Unavailable,
 	quantiles: Unavailable,
-	head_channels: Unavailable,
+	head_channels: HeadChannels,
 	query: HeadMatrix,
 	key: HeadMatrix,
 	value: HeadMatrix,

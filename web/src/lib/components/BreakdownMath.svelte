@@ -57,7 +57,7 @@
 				<div class="more">{line.step.kind === 'head_scalars' ? 'one value per head' : 'one value per row'}</div>
 			{:else}
 				{#each line.values as v}<div class="num">{formatValue(v)}</div>{/each}
-				<div class="more">… {line.dims} values</div>
+				<div class="more">… {line.dims} values{line.step.kind === 'head_channels' ? ', one vector per head' : ''}</div>
 			{/if}
 		{/each}
 	</div>

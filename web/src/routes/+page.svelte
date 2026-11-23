@@ -8,7 +8,10 @@
 	import SampleControls from '#lib/components/SampleControls.svelte';
 	import { layoutStyle } from '#lib/layout.ts';
 	import { App } from '#lib/state/app.svelte.ts';
+	import type { Task } from '#lib/types.ts';
 	import Tooltip from '#lib/viz/Tooltip.svelte';
+
+	const TASK_TITLES: Record<Task, string> = { classification: 'Classification', regression: 'Regression' };
 
 	const app = new App();
 	app.init();
@@ -32,9 +35,15 @@
 	<h1>TFM Explainer</h1>
 	{#if app.models.length > 0}
 		<label class="model">
+			Task
+			<select data-testid="task" value={app.task} onchange={(e) => app.selectTask(e.currentTarget.value as Task)}>
+				{#each app.tasks as task (task)}<option value={task}>{TASK_TITLES[task]}</option>{/each}
+			</select>
+		</label>
+		<label class="model">
 			Model
 			<select data-testid="model" value={app.manifest?.model} onchange={(e) => app.selectModel(e.currentTarget.value)}>
-				{#each app.models as model (model.name)}<option value={model.name}>{model.title}</option>{/each}
+				{#each app.taskModels as model (model.name)}<option value={model.name}>{model.title}</option>{/each}
 			</select>
 		</label>
 	{/if}

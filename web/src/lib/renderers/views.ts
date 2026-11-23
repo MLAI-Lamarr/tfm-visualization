@@ -92,9 +92,11 @@ export function rowView(kind: Kind, t: TensorData, sel: Selection): MatrixView |
 	}
 }
 
-/** One row's values (null if the kind is not per row; a per-head scalar is its head's one value) */
+/** One row's values (null if the kind is not per row; a per-head scalar or vector is its head's, the
+ * same for every row) */
 export function rowValues(kind: Kind, t: TensorData, row: number, sel: Selection): number[] | null {
 	if (kind === 'head_scalars') return [at(t, 0, sel.head)];
+	if (kind === 'head_channels') return Array.from({ length: t.dims[2] }, (_, c) => at(t, 0, sel.head, c));
 	const view = rowView(kind, t, sel);
 	return view && Array.from({ length: view.cols }, (_, c) => view.get(row, c));
 }

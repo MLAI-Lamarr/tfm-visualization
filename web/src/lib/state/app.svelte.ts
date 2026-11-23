@@ -66,12 +66,23 @@ const storedDataset = (record: StoredDataset): Dataset =>
 		? importedDataset(record.id, record.spec, record.text)
 		: createdDataset(record.id, record.spec);
 
-/** The URL parameter naming the model */
+/** The URL parameters naming the model and the task */
 const MODEL_PARAM = 'model';
+const TASK_PARAM = 'task';
+const TASKS: Task[] = ['classification', 'regression'];
+const taskOf = (model: ModelEntry): Task => model.task ?? 'classification';
+
+function setUrlParams(params: Record<string, string>) {
+	const url = new URL(location.href);
+	for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+	history.replaceState(history.state, '', url);
+}
 
 export class App {
 	manifest = $state.raw<Manifest | null>(null);
 	models = $state.raw<ModelEntry[]>([]);
+	/** what the shown model predicts (the task picker); models and datasets are those of this task */
+	task = $state<Task>('classification');
 	dataset = $state.raw<Dataset | null>(null);
 	datasets = $state.raw<DatasetEntry[]>([]);
 	/** the import dialog; null = closed */
@@ -124,12 +135,17 @@ export class App {
 	/** bumped by every model switch, so a slower earlier one can tell it was overtaken */
 	private modelRequest = 0;
 
-	/** What the shown model predicts; its datasets are the ones of this task */
-	get task(): Task {
-		return this.manifest?.structure.task ?? 'classification';
+	/** The tasks some model predicts, in TASKS order */
+	get tasks(): Task[] {
+		return TASKS.filter((t) => this.models.some((m) => taskOf(m) === t));
 	}
 
-	/** The datasets the shown model can run (those of its task) */
+	/** The models of the chosen task */
+	get taskModels(): ModelEntry[] {
+		return this.models.filter((m) => taskOf(m) === this.task);
+	}
+
+	/** The datasets of the chosen task */
 	get taskDatasets(): DatasetEntry[] {
 		return this.datasets.filter((d) => d.task === this.task);
 	}
@@ -289,9 +305,15 @@ export class App {
 		try {
 			const index = await loadIndex();
 			this.models = index.models;
-			const wanted = new URL(location.href).searchParams.get(MODEL_PARAM);
-			const model = index.models.find((m) => m.name === wanted) ?? index.models[0];
-			const first = index.datasets.find((d) => d.task === (model.task ?? 'classification')) ?? index.datasets[0];
+			// ?task= picks the task, else ?model='s task, else the first model's; then ?model= if it fits, else the task's first
+			const params = new URL(location.href).searchParams;
+			const named = index.models.find((m) => m.name === params.get(MODEL_PARAM));
+			const wantedTask = TASKS.find((t) => t === params.get(TASK_PARAM));
+			this.task = wantedTask && index.models.some((m) => taskOf(m) === wantedTask)
+				? wantedTask
+				: taskOf(named ?? index.models[0]);
+			const model = named && taskOf(named) === this.task ? named : this.taskModels[0];
+			const first = index.datasets.find((d) => d.task === this.task) ?? index.datasets[0];
 			const [manifest, dataset] = await Promise.all([loadManifest(model.name), loadDataset(first.name)]);
 			this.showManifest(manifest);
 			this.datasets = [...index.datasets, ...(await this.storedDatasets()).map(storedEntry)];
@@ -313,9 +335,30 @@ export class App {
 			const manifest = await loadManifest(name);
 			if (request !== this.modelRequest) return;
 			this.showManifest(manifest);
-			const url = new URL(location.href);
-			url.searchParams.set(MODEL_PARAM, name);
-			history.replaceState(history.state, '', url);
+			setUrlParams({ [MODEL_PARAM]: name });
+			await this.loadSession(manifest, request);
+		} catch (err) {
+			if (request === this.modelRequest) this.fail(err);
+		}
+	}
+
+	/** Switch tasks: the task's first model and first dataset open (the input can't carry over) */
+	async selectTask(task: Task) {
+		if (task === this.task || !this.engine) return;
+		const model = this.models.find((m) => taskOf(m) === task);
+		const first = this.datasets.find((d) => d.task === task);
+		if (!model || !first) return;
+		const request = ++this.modelRequest;
+		this.task = task;
+		try {
+			this.status = 'loading';
+			this.progress = { loaded: 0, total: 0 };
+			const [manifest, dataset] = await Promise.all([loadManifest(model.name), this.loadDatasetEntry(first.name)]);
+			if (request !== this.modelRequest) return;
+			this.pinned = null;
+			this.showManifest(manifest);
+			this.setDataset(dataset);
+			setUrlParams({ [TASK_PARAM]: task, [MODEL_PARAM]: model.name });
 			await this.loadSession(manifest, request);
 		} catch (err) {
 			if (request === this.modelRequest) this.fail(err);
@@ -357,17 +400,19 @@ export class App {
 	async selectDataset(name: string) {
 		if (name === this.dataset?.name) return;
 		try {
-			const ref = storedRef(name);
-			if (ref === null) {
-				this.setDataset(await loadDataset(name));
-				return;
-			}
-			const record = await getStored(ref.id);
-			if (!record) throw new Error(`the dataset ${name} is gone`);
-			this.setDataset(storedDataset(record));
+			this.setDataset(await this.loadDatasetEntry(name));
 		} catch (err) {
 			this.fail(err);
 		}
+	}
+
+	/** A published dataset, or one stored in this browser, by name */
+	private async loadDatasetEntry(name: string): Promise<Dataset> {
+		const ref = storedRef(name);
+		if (ref === null) return loadDataset(name);
+		const record = await getStored(ref.id);
+		if (!record) throw new Error(`the dataset ${name} is gone`);
+		return storedDataset(record);
 	}
 
 	/** The datasets stored in this browser; none if its storage is unavailable */

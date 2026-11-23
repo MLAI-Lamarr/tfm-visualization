@@ -9,6 +9,14 @@ export const layerCount = (section: Section): number => (section.per_layer ? (se
 /** the heads of a section's per-head stages */
 export const headCount = (section: Section | undefined): number => section?.layers?.heads ?? 1;
 
+/** A section's heading with its layer: "ICL layer 3", "Compression layer 2 · columns" (the number follows
+ * "layer"); a section that is not per layer, or no layer, keeps its title */
+export function sectionHeading(section: Section, layer: number | null): string {
+	if (!section.per_layer || layer === null) return section.title;
+	const [name, ...part] = section.title.split(' · ');
+	return [`${name} ${nr(layer)}`, ...part].join(' · ');
+}
+
 /** the logit lens and the per-layer section its readouts belong to, or null without one */
 export function logitLens(structure: Structure): { lens: LogitLens; section: Section; count: number } | null {
 	const lens = structure.logit_lens;

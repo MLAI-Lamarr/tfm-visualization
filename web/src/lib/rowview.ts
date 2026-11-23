@@ -12,7 +12,7 @@ import type { Section, Stage, Structure, Tensors } from '#lib/types.ts';
 import type { ScaleKind } from '#lib/viz/colors.ts';
 import { robustMax, rowScaled } from '#lib/viz/domain.ts';
 import { nr } from '#lib/numbering.ts';
-import { layerCount, lensWords, logitLens, shapeKind } from '#lib/structure.ts';
+import { layerCount, lensWords, logitLens, sectionHeading, shapeKind } from '#lib/structure.ts';
 
 /** A stage (or a Q / K / V column, by its column id) of a section, or a layer's logit-lens probe */
 export type RowTarget =
@@ -120,8 +120,7 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 	const { structure, outputs, selection, trainSize, features, featureNames } = data;
 	const head = selection.head;
 	const sections = structure.sections;
-	const sectionName = (section: Section, layer: number | null) =>
-		`${section.title}${section.per_layer && layer !== null ? ` ${nr(layer)}` : ''}`;
+	const sectionName = sectionHeading;
 
 	function colNames(cols: number, kind: Stage['kind']) {
 		if (kind === 'attention_scores' || kind === 'attention_probs') return (c: number) => `key row ${nr(c)}`;
@@ -138,6 +137,11 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 			// one value per head, the same for every row
 			const scalar: MatrixView = { rows: features.length, cols: 1, get: () => at(t, 0, head) };
 			return { kind: 'vector', view: scalar, scale: 'diverging', domain: Math.abs(at(t, 0, head)) || 1, colName: () => 'value' };
+		}
+		if (kind === 'head_channels') {
+			// one vector per head, the same for every row
+			const channels: MatrixView = { rows: features.length, cols: t.dims[2], get: (_r, c) => at(t, 0, head, c) };
+			return { kind: 'vector', view: channels, scale: 'diverging', domain: robustMax(channels) || 1, colName: (c) => `channel ${nr(c)}` };
 		}
 		const view = rowView(kind, t, selection);
 		if (!view) {
@@ -297,10 +301,12 @@ function compute(target: RowTarget, data: RowData): RowComputation | null {
 	const column = flowColumns(section.stages).find((c) => c.id === target.stage);
 	if (column?.kind === 'qkv') {
 		const stages = [column.query, column.key, column.value];
+		// the steps of Q, K and V (their breakdowns without the last step, which is the output itself)
+		const steps = stages.flatMap((s) => (s.breakdown ?? []).slice(0, -1).map((step) => stageTerm(section, step, layer, step.formula)));
 		return {
 			title: title(stages.map((s) => s.title).join(' / ')),
 			inputs: dedupe(stages.flatMap((s) => Object.values(s.inputs ?? {}).flatMap((ref) => resolve(index, ref, layer)))),
-			steps: [],
+			steps: dedupe(steps).map((term) => ({ ...term, source: null })),
 			outputs: stages.map((s) => stageTerm(section, s, layer, s.formula))
 		};
 	}

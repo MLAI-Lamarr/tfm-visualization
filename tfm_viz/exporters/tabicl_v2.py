@@ -99,12 +99,11 @@ def row_hooks(b: int) -> list[Hook]:
 
 
 def icl_hooks(l: int) -> list[Hook]:
-    """ICL layer l: everything but the MLP hidden layer and the key projection (k = its projection)."""
+    """ICL layer l: everything but the MLP hidden layer and the key/value norm (the query's: one norm1 for both)."""
     m, heads = f"icl_predictor.tf_icl.blocks.{l}", ("batch", "heads", "rows", "dim")
     return [
         Hook(f"layer_{l}_input", f"{m}.input", ROWS, B_R),
         Hook(f"layer_{l}_query_in", f"{m}.query_in", ROWS, B_R),
-        Hook(f"layer_{l}_key_value_in", f"{m}.key_value_in", ROWS, B_R),
         Hook(f"layer_{l}_attn_q_proj", f"{m}.attn.q_proj", heads),
         Hook(f"layer_{l}_attn_q_base", f"{m}.attn.q_base", ("batch", "heads", "dim"), reshape="head_channels"),
         Hook(f"layer_{l}_attn_q_mod", f"{m}.attn.q_mod", heads),
@@ -423,10 +422,7 @@ def structure(task: str) -> dict:
                                stage("q_mod", "Query modulation", "layer_{layer}_attn_q_mod", "head_vectors",
                                      r"1 + \tanh(g(Q))"),
                                stage("q", "Query", "layer_{layer}_attn_q", "query", r"\tilde{Q}")],
-                         "k": [stage("key_value_in", "Norm", "layer_{layer}_key_value_in", "row_vectors", rf"{ln}(x)"),
-                               stage("k", "Key", "layer_{layer}_attn_k", "key", r"K = \cdot\, W_K")],
-                         "v": [stage("key_value_in", "Norm", "layer_{layer}_key_value_in", "row_vectors", rf"{ln}(x)"),
-                               stage("v", "Value", "layer_{layer}_attn_v", "value", r"V = \cdot\, W_V")],
+                         # K and V read the same LN(x) as Q (one norm1), so they need no steps of their own
                      }),
                  stage("attn_residual", "Add", "layer_{layer}_attn_residual", "residual_add", r"h = x + \operatorname{attn}(x)",
                        inputs={"x": SECTION_INPUT, "sublayer": "attn_out"}, part="Attention"),
