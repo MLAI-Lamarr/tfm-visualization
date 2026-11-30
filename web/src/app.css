@@ -82,3 +82,15 @@ body {
 		14px/1.4 system-ui,
 		sans-serif;
 }
+
+/* The guided tour (lib/tour/tour.svelte.ts) uncovers a flow column left to right: --reveal is the share shown
+   (0 … 1, the attribute is gone once it is all shown). Titles and cell headers stay, so the road ahead shows;
+   an unvisited column (data-reveal="0") keeps a dashed outline. */
+[data-reveal] > :not(.title, .header) {
+	clip-path: inset(0 calc((1 - var(--reveal)) * 100%) 0 0);
+}
+[data-reveal='0'] {
+	outline: 1px dashed var(--border);
+	outline-offset: -1px;
+	border-radius: 4px;
+}

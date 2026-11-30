@@ -73,7 +73,7 @@
 				></div>
 			{/each}
 		</div>
-		<div class="input">
+		<div class="input" data-tour="input">
 			<div class="section-title"><h2>Input</h2></div>
 			<InputTable {app} />
 		</div>
