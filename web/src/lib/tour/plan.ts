@@ -6,8 +6,8 @@
  * cascade), each one row after the other: the first two rows fill left to right, one dimension after another,
  * slowly enough to follow (SLOW_ROW_MS each), then the remaining rows quickly (FAST_ROWS_MS for all of them).
  * A queries × keys matrix fills its own rows (queries) that way, key by key. A per-layer section cascades its
- * first layer, then flips through the others quickly, every column refilling left to right over all rows per
- * flip, while the logit lens column fills one layer at a time.
+ * first layer, then flips through the others quickly, every column refilling row by row in the same pattern,
+ * squeezed into FLIP_MS, while the logit lens column fills one layer at a time.
  *
  * Reveal values are display only: the run computed everything; the tour hides and uncovers it.
  */
@@ -126,10 +126,10 @@ export function columnReveal(plan: SectionPlan, index: number, elapsed: number, 
 		if (start > 0) return width(start + (1 - start) * ease(t / COLUMN_MS));
 		return t <= 0 ? HIDDEN : { kind: 'rows', t };
 	}
-	// a flip: every column refills left to right over all rows
+	// a flip: every column refills row by row, the whole fill squeezed into FLIP_MS
 	const flipTime = elapsed - cascadeEnd;
 	if (flipTime >= plan.flips * FLIP_MS) return DONE;
-	return width(ease((flipTime % FLIP_MS) / FLIP_MS));
+	return { kind: 'rows', t: ((flipTime % FLIP_MS) / FLIP_MS) * COLUMN_MS };
 }
 
 /**

@@ -96,9 +96,10 @@ describe.skipIf(!v1)('TabPFN v1', () => {
 		expect(columnReveal(plan, 0, COLUMN_MS / 2)).toEqual({ kind: 'rows', t: COLUMN_MS / 2 });
 		expect(columnReveal(plan, 1, COLUMN_MS / 2)).toEqual({ kind: 'hidden' });
 		expect(planLayer(plan, 6 * COLUMN_MS - 1)).toBe(0);
-		// each flip shows the next layer and refills every column left to right over all rows
+		// each flip shows the next layer and refills every column row by row, the column's fill squeezed into FLIP_MS
 		expect(planLayer(plan, 6 * COLUMN_MS + 1)).toBe(1);
-		expect(columnReveal(plan, 5, 6 * COLUMN_MS + FLIP_MS / 2)).toEqual({ kind: 'width', share: 0.25 });
+		expect(columnReveal(plan, 5, 6 * COLUMN_MS + FLIP_MS / 2)).toEqual({ kind: 'rows', t: COLUMN_MS / 2 });
+		expect(columnReveal(plan, 5, 6 * COLUMN_MS + FLIP_MS + FLIP_MS / 4)).toEqual({ kind: 'rows', t: COLUMN_MS / 4 });
 		expect(planLayer(plan, planDuration(plan))).toBe(11);
 		expect(columnReveal(plan, 0, planDuration(plan))).toEqual({ kind: 'done' });
 
