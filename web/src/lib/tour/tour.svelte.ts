@@ -26,6 +26,7 @@ import {
 	SPEEDS,
 	tourSteps,
 	width,
+	type PlanColumn,
 	type Reveal,
 	type SectionPlan,
 	type TourStep
@@ -36,6 +37,18 @@ export interface Rect {
 	top: number;
 	width: number;
 	height: number;
+}
+
+/**
+ * An attention being computed, cell by cell (TourOverlay draws it in viewport coordinates): the cell, arrows into
+ * it (scores: from row q's Q sub-strip along matrix row q, and from row k's K sub-strip down matrix column k;
+ * probabilities: from the scores matrix's row q, a softmax over that whole row), and that row of the scores.
+ */
+export interface Computing {
+	cell: Rect;
+	arrows: { d: string; tone: 'query' | 'key' | 'softmax' }[];
+	/** the scores row a probability is computed from */
+	source?: Rect;
 }
 
 /** the element a step spotlights */
@@ -50,6 +63,9 @@ export function targetSelector(step: TourStep): string {
 	}
 }
 
+/** the first row the flow lists (rows before it are hidden in the collapsed train gap) */
+const firstListedRow = () => Number(document.querySelector<HTMLElement>('[data-band-row]')?.dataset.bandRow ?? 0);
+
 const reducedMotion = () =>
 	typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -62,6 +78,8 @@ export class Tour {
 	animating = $state(false);
 	/** the spotlighted element's box in the viewport */
 	rect = $state.raw<Rect | null>(null);
+	/** the attention cell being computed, with its arrows */
+	computing = $state.raw<Computing | null>(null);
 
 	/** ms (scaled by the speed) into the current section step */
 	private elapsed = 0;
@@ -117,6 +135,7 @@ export class Tour {
 		if (this.saved && this.saved.manifest === app.manifest) app.collapsed = this.saved.collapsed;
 		this.saved = null;
 		this.sync();
+		this.compute();
 		this.rect = null;
 	}
 
@@ -181,6 +200,7 @@ export class Tour {
 		this.last = now;
 		this.advance(dt);
 		this.sync();
+		this.compute();
 		this.measure();
 		if (this.playing && !this.animating && now >= this.readUntil && this.canNext) this.next();
 		this.frame = requestAnimationFrame(this.tick);
@@ -280,7 +300,7 @@ export class Tour {
 		const matrix = this.isKeyMatrix(col) ? col.querySelector('canvas')?.getBoundingClientRect() : undefined;
 		if (matrix && this.app.result) {
 			const rows = this.app.result.rows;
-			const { row, share } = rowProgress(reveal.t, rows);
+			const { row, share } = rowProgress(reveal.t, rows, firstListedRow());
 			if (row >= rows) return null;
 			const h = matrix.height / rows;
 			return polygon(matrix.top + row * h, matrix.top + (row + 1) * h, matrix.left - box.left + share * matrix.width);
@@ -303,11 +323,82 @@ export class Tour {
 		const column = plan.columns[i];
 		const reveal = column?.keys ? columnReveal(plan, i, this.elapsed) : null;
 		if (reveal?.kind !== 'rows') return this.clearHover();
-		const { share, slow } = rowProgress(reveal.t, result.rows);
+		const { share, slow } = rowProgress(reveal.t, result.rows, firstListedRow());
 		const row = slow ? keyRow(share, result.rows, result.trainSize) : null;
 		if (row === null) return this.clearHover();
 		if (this.app.hover !== row) this.app.hover = row;
 		this.hovered = row;
+	}
+
+	/**
+	 * While an attention's column fills during the cascade, the cell being computed and arrows from its inputs;
+	 * the column's own arrows and ribbons (which point at the pinned row) are hidden meanwhile (data-computing,
+	 * app.css). Key arrows only while the first, slow rows fill: later rows go by too fast to follow a key.
+	 */
+	private compute() {
+		const found = this.computingColumn();
+		for (const el of document.querySelectorAll<HTMLElement>('[data-computing]')) {
+			if (el !== found?.col) el.removeAttribute('data-computing');
+		}
+		if (!found) return void (this.computing && (this.computing = null));
+		const { col, column, t } = found;
+		col.setAttribute('data-computing', '');
+		const result = this.app.result!;
+		const m = col.querySelector('canvas')?.getBoundingClientRect();
+		if (!m) return;
+		const n = result.rows;
+		const { row: q, share, slow } = rowProgress(t, n, firstListedRow());
+		const k = Math.min(n - 1, Math.floor(share * n));
+		const [cw, ch] = [m.width / n, m.height / n];
+		const cell = { left: m.left + k * cw, top: m.top + q * ch, width: cw, height: ch };
+		const [cx, cy] = [cell.left + cw / 2, cell.top + ch / 2];
+		/** along matrix row q from the left, into the cell */
+		const intoRow = (x: number, y: number) =>
+			`M ${x} ${y} C ${x + 40} ${y}, ${m.left - 40} ${cy}, ${m.left - 2} ${cy} L ${cell.left} ${cy}`;
+		const section = this.plan!.section.id;
+		const source = document.querySelector(`[data-section="${section}"] [data-col="${column.computes!.from}"]`);
+		if (!source) return;
+		if (column.computes!.kind === 'attention_scores') {
+			const x = source.getBoundingClientRect().right + 2;
+			const arrows: Computing['arrows'] = [{ d: intoRow(x, this.lineY(q, 1 / 6)), tone: 'query' }];
+			if (slow) {
+				// from row k's K sub-strip, over the matrix, down column k into the cell
+				const [y, top] = [this.lineY(k, 1 / 2), m.top - 10];
+				arrows.push({ d: `M ${x} ${y} C ${x + 60} ${y}, ${cx} ${top - 60}, ${cx} ${top} L ${cx} ${cell.top}`, tone: 'key' });
+			}
+			this.computing = { cell, arrows };
+		} else {
+			const s = source.querySelector('canvas')?.getBoundingClientRect();
+			if (!s) return;
+			const sh = s.height / n;
+			const sourceRow = { left: s.left, top: s.top + q * sh, width: s.width, height: sh };
+			this.computing = { cell, arrows: [{ d: intoRow(s.right + 2, sourceRow.top + sh / 2), tone: 'softmax' }], source: sourceRow };
+		}
+	}
+
+	/** The attention column filling its rows during the cascade, if any */
+	private computingColumn(): { col: HTMLElement; column: PlanColumn; t: number } | null {
+		const plan = this.plan;
+		if (!this.active || !plan || !this.animating || !this.app.result) return null;
+		const i = Math.floor(this.elapsed / COLUMN_MS);
+		const column = plan.columns[i];
+		if (!column?.computes || i >= plan.columns.length) return null;
+		const reveal = columnReveal(plan, i, this.elapsed);
+		if (reveal.kind !== 'rows') return null;
+		const col = document.querySelector<HTMLElement>(`[data-section="${plan.section.id}"] [data-col="${column.id}"]`);
+		return col ? { col, column, t: reveal.t } : null;
+	}
+
+	/** y (viewport) at `at` of row r's line, or the middle of the collapsed gap hiding it */
+	private lineY(row: number, at: number): number {
+		const band = document.querySelector(`[data-band-row="${row}"]`);
+		if (band) {
+			const r = band.getBoundingClientRect();
+			return r.top + r.height * at;
+		}
+		const side = row < (this.app.result?.trainSize ?? 0) ? 'train' : 'test';
+		const gap = document.querySelector(`[data-band-gap="${side}"]`)?.getBoundingClientRect();
+		return gap ? gap.top + gap.height / 2 : 0;
 	}
 
 	private clearHover() {

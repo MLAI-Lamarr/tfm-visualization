@@ -46,6 +46,18 @@ describe('timing', () => {
 		// the 21 other rows share what is left of the column's time
 		expect(rowProgress(COLUMN_MS - 1, 23).row).toBe(22);
 		expect(rowProgress(COLUMN_MS, 23).row).toBe(23); // done
+		// a matrix whose first 40 rows are hidden in a collapsed gap: those go fast, rows 41 and 42 slow
+		const early = rowProgress(100, 60, 40);
+		expect(early.slow).toBe(false);
+		expect(early.row).toBeGreaterThan(0);
+		expect(early.row).toBeLessThan(40);
+		const fastMs = 700 / 58;
+		const slowRow = rowProgress(40 * fastMs + SLOW_ROW_MS / 2, 60, 40);
+		expect(slowRow.row).toBe(40);
+		expect(slowRow.slow).toBe(true);
+		expect(slowRow.share).toBeCloseTo(0.5);
+		expect(rowProgress(40 * fastMs + SLOW_ROW_MS * 1.5, 60, 40).row).toBe(41);
+		expect(rowProgress(COLUMN_MS - 1, 60, 40).row).toBe(59);
 		// a single row gets the whole time
 		expect(rowProgress(COLUMN_MS / 2, 1)).toEqual({ row: 0, share: 0.5, slow: true });
 	});

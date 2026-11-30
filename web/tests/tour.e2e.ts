@@ -1,7 +1,8 @@
 /**
  * The guided tour (published models, run scripts/publish_web.py first): the setup steps spotlight the real
  * controls, the forward pass waits for the result and locks the input, sections reveal their columns in turn
- * (unvisited ones stay hidden, the ICL layer flips through every layer, the logit lens fills along), the
+ * (unvisited ones stay hidden, the attention computes cell by cell with arrows from Q and K, the ICL layer flips
+ * through every layer, the logit lens fills along), the
  * predictions stay back until the prediction step, and ending the tour (Finish or Esc) shows everything again
  * and restores the collapsed sections.
  */
@@ -57,8 +58,14 @@ test('walks from the task to the prediction', async ({ page }) => {
 	await next(page).click();
 	await expect(card(page)).toHaveAttribute('data-step', 'layer');
 	await expect(page.locator('[data-section="layer"] [data-testid="layer"]')).toHaveText('Layer 1 / 12');
+	// the scores matrix computes cell by cell: arrows from Q and K into the cell, the matrix's own arrows wait
+	await expect(page.getByTestId('tour-computing')).toBeVisible({ timeout: 10_000 });
+	await expect(page.locator('[data-section="layer"] [data-col="scores"][data-computing]')).toBeAttached();
+	await expect(page.getByTestId('tour-computing').locator('path.arrow.query')).toHaveCount(1);
 	await card(page).getByRole('button', { name: '4×' }).click();
 	await expect(page.locator('[data-section="layer"] [data-testid="layer"]')).toHaveText('Layer 12 / 12', { timeout: 20_000 });
+	await expect(page.getByTestId('tour-computing')).toHaveCount(0);
+	await expect(page.locator('[data-computing]')).toHaveCount(0);
 	await expect(card(page).getByRole('button', { name: 'Skip' })).toHaveCount(0, { timeout: 10_000 });
 	await expect(hidden(page, 'layer')).toHaveCount(0);
 	await expect(page.locator('[data-col="logit-lens"]')).toHaveAttribute('data-reveal', ''); // L1 … L12, not Out

@@ -64,10 +64,19 @@ export const LENS_COLUMN = 'logit-lens';
 /** kinds whose flow column is a queries × keys matrix: filling it left to right goes key by key */
 export const KEY_MATRIX = new Set<Kind>(['attention_scores', 'attention_probs', 'induced_attention']);
 
+export interface PlanColumn {
+	id: string;
+	/** a queries × keys matrix: it fills key by key, the key row is highlighted */
+	keys: boolean;
+	/** an attention the tour draws computing (cell by cell, with arrows from where its inputs are): the scores
+	 * from the Q · K · V column, the probabilities from the scores matrix (`from`: that column's id) */
+	computes?: { kind: 'attention_scores' | 'attention_probs'; from: string };
+}
+
 export interface SectionPlan {
 	section: Section;
 	/** the section's flow columns, left to right, without the logit lens column of the lens' own section */
-	columns: { id: string; keys: boolean }[];
+	columns: PlanColumn[];
 	/** layers flipped through after the first (0 if not per layer) */
 	flips: number;
 	/** the logit lens is about this section's layers (it fills during the flips) */
@@ -78,10 +87,14 @@ export interface SectionPlan {
 export function sectionPlan(structure: Structure, section: Section): SectionPlan {
 	const lensSection = structure.logit_lens?.section;
 	const lensHere = SECTION_VIEW[section.role].logitLens && lensSection !== section.id;
-	const columns = flowColumns(section.stages).map((c) => ({
-		id: c.id,
-		keys: c.kind === 'stage' && KEY_MATRIX.has(c.stage.kind)
-	}));
+	const columns: PlanColumn[] = flowColumns(section.stages).map((c) => {
+		const column: PlanColumn = { id: c.id, keys: c.kind === 'stage' && KEY_MATRIX.has(c.stage.kind) };
+		if (c.kind !== 'stage') return column;
+		const kind = c.stage.kind;
+		if (kind === 'attention_scores') column.computes = { kind, from: `qkv-${c.stage.id}` };
+		if (kind === 'attention_probs' && c.stage.inputs?.scores) column.computes = { kind, from: c.stage.inputs.scores };
+		return column;
+	});
 	if (lensHere && structure.logit_lens) columns.push({ id: LENS_COLUMN, keys: false });
 	const layers = layerCount(section);
 	return {
@@ -134,23 +147,34 @@ export function columnReveal(plan: SectionPlan, index: number, elapsed: number, 
 
 /**
  * The row of `rows` a column filling row by row has reached `t` ms (at 1×) into its fill, and the share of that
- * row's width shown: SLOW_ROW_MS for each of the first SLOW_ROWS rows, FAST_ROWS_MS for all the others (a column
- * with only slow rows spreads them over the whole COLUMN_MS). `slow`: the row goes at the readable pace.
+ * row's width shown. Rows go in order; the SLOW_ROWS rows from `slowFrom` on take SLOW_ROW_MS each, all the
+ * others share FAST_ROWS_MS (a matrix starts slow at the first row the flow lists: rows hidden in a collapsed gap
+ * before it go fast). A column with only slow rows spreads them over the whole COLUMN_MS. `slow`: the row goes at
+ * the readable pace.
  */
-export function rowProgress(t: number, rows: number): { row: number; share: number; slow: boolean } {
+export function rowProgress(t: number, rows: number, slowFrom = 0): { row: number; share: number; slow: boolean } {
 	if (rows <= 0 || t >= COLUMN_MS) return { row: rows, share: 0, slow: false };
-	const slowRows = Math.min(SLOW_ROWS, rows);
+	const from = Math.min(Math.max(0, slowFrom), rows - 1);
+	const slowRows = Math.min(SLOW_ROWS, rows - from);
 	const fast = rows - slowRows;
 	const slowMs = fast > 0 ? SLOW_ROW_MS : COLUMN_MS / slowRows;
-	const c = Math.max(0, t);
-	if (c < slowRows * slowMs) {
-		const row = Math.floor(c / slowMs);
-		return { row, share: (c - row * slowMs) / slowMs, slow: true };
-	}
-	const u = ((c - slowRows * slowMs) / FAST_ROWS_MS) * fast;
-	const row = Math.min(rows - 1, slowRows + Math.floor(u));
-	return { row, share: Math.min(1, u - Math.floor(u)), slow: false };
+	const fastMs = fast > 0 ? FAST_ROWS_MS / fast : 0;
+	let c = Math.max(0, t);
+	// the fast rows before the slow ones, the slow ones, the fast rest
+	const before = from * fastMs;
+	if (c < before) return partial(c / fastMs, 0, false);
+	c -= before;
+	if (c < slowRows * slowMs) return partial(c / slowMs, from, true);
+	c -= slowRows * slowMs;
+	const row = Math.min(rows - 1, from + slowRows + Math.floor(c / fastMs));
+	return { row, share: Math.min(1, c / fastMs - (row - from - slowRows)), slow: false };
 }
+
+const partial = (u: number, first: number, slow: boolean) => ({
+	row: first + Math.floor(u),
+	share: u - Math.floor(u),
+	slow
+});
 
 /** The row whose key column the filling queries × keys matrix has reached: rows × share, while it's a train row */
 export function keyRow(share: number, rows: number, trainSize: number): number | null {

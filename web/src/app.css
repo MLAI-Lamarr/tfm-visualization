@@ -94,3 +94,7 @@ body {
 	outline-offset: -1px;
 	border-radius: 4px;
 }
+/* while the tour draws an attention computing cell by cell, the matrix's own arrows and ribbons (pinned row) wait */
+[data-computing] .flow > :not(.matrix) {
+	visibility: hidden;
+}

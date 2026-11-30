@@ -122,6 +122,26 @@
 			<rect class="ring" x={hole.left} y={hole.top} width={hole.width} height={hole.height} rx="6" />
 		{/if}
 	</svg>
+	{#if tour.computing}
+		{@const c = tour.computing}
+		<!-- the attention cell being computed and where its inputs come from -->
+		<svg class="computing" width={innerWidth} height={innerHeight} aria-hidden="true" data-testid="tour-computing">
+			<defs>
+				{#each ['query', 'key', 'softmax'] as tone}
+					<marker id="tour-head-{tone}" class={tone} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7"
+						orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0.5 L8 4 L0 7.5 z" /></marker>
+				{/each}
+			</defs>
+			{#if c.source}
+				<rect class="source" x={c.source.left - 1} y={c.source.top - 1} width={c.source.width + 2} height={c.source.height + 2} />
+			{/if}
+			{#each c.arrows as arrow}
+				<path class="halo" d={arrow.d} />
+				<path class="arrow {arrow.tone}" d={arrow.d} marker-end="url(#tour-head-{arrow.tone})" />
+			{/each}
+			<rect class="cell" x={c.cell.left - 1.5} y={c.cell.top - 1.5} width={c.cell.width + 3} height={c.cell.height + 3} />
+		</svg>
+	{/if}
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 	<div
 		class="card"
@@ -221,6 +241,51 @@
 		fill: rgb(0 0 0 / 0.45);
 		/* the dimmed page takes the clicks; the hole lets them through to the spotlighted element */
 		pointer-events: fill;
+	}
+	.computing {
+		position: fixed;
+		inset: 0;
+		z-index: 91;
+		pointer-events: none;
+		overflow: visible;
+	}
+	.computing .halo {
+		fill: none;
+		stroke: var(--bg);
+		stroke-width: 4.5px;
+		stroke-linecap: round;
+	}
+	.computing .arrow {
+		stroke-width: 2px;
+	}
+	.computing .query {
+		stroke: var(--series-2);
+		fill: var(--series-2);
+	}
+	.computing .key {
+		stroke: var(--series-1);
+		fill: var(--series-1);
+	}
+	.computing .softmax {
+		stroke: var(--text);
+		fill: var(--text);
+	}
+	.computing path.arrow {
+		fill: none;
+	}
+	.computing marker path {
+		stroke: none;
+	}
+	.computing .cell {
+		fill: none;
+		stroke: var(--text);
+		stroke-width: 1.5px;
+	}
+	.computing .source {
+		fill: none;
+		stroke: var(--text);
+		stroke-width: 1px;
+		stroke-dasharray: 3 2;
 	}
 	.ring {
 		fill: none;
