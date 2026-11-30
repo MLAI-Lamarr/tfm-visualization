@@ -2,10 +2,12 @@
  * The guided tour's steps and timing, as pure functions (the Tour class in tour.svelte.ts runs them).
  *
  * Steps: the task, the model and the dataset (setup: the real header controls), the input table, one step per
- * structure section, a wrap-up. Entering a section step reveals its flow columns left to right: each column's
- * strips fill one dimension after another, slowly at first and then faster (EASE), one column after the
- * other (a cascade). A per-layer section cascades its first layer, then flips through the others quickly,
- * every column refilling per flip, while the logit lens column fills one layer at a time.
+ * structure section, a wrap-up. Entering a section step reveals its flow columns one after the other (a
+ * cascade), each one row after the other: the first two rows fill left to right, one dimension after another,
+ * slowly enough to follow (SLOW_ROW_MS each), then the remaining rows quickly (FAST_ROWS_MS for all of them).
+ * A queries × keys matrix fills its own rows (queries) that way, key by key. A per-layer section cascades its
+ * first layer, then flips through the others quickly, every column refilling left to right over all rows per
+ * flip, while the logit lens column fills one layer at a time.
  *
  * Reveal values are display only: the run computed everything; the tour hides and uncovers it.
  */
@@ -38,8 +40,13 @@ export function tourSteps(structure: Structure | null): TourStep[] {
 	];
 }
 
+/** ms (at 1×) each of the first rows of a column takes to fill, how many rows go at that pace, and the ms all
+ * the other rows take together */
+export const SLOW_ROW_MS = 600;
+export const SLOW_ROWS = 2;
+export const FAST_ROWS_MS = 700;
 /** ms (at 1×) a column takes to fill, and a layer flip */
-export const COLUMN_MS = 1500;
+export const COLUMN_MS = SLOW_ROWS * SLOW_ROW_MS + FAST_ROWS_MS;
 export const FLIP_MS = 400;
 /** ms (real time) Play waits on a step after its animation ended, to read the text */
 export const READ_MS = 3500;
@@ -95,17 +102,54 @@ export function planLayer(plan: SectionPlan, elapsed: number): number {
 	return Math.min(plan.flips, Math.floor(flipTime / FLIP_MS) + 1);
 }
 
-/** How much of column `index` of the plan is revealed after `elapsed` ms, from `start` (what was revealed before) */
-export function columnReveal(plan: SectionPlan, index: number, elapsed: number, start = 0): number {
+/**
+ * What a flow column shows: nothing, everything, a share of its width over every row (a layer flip, the logit
+ * lens), or its rows one after the other, `t` ms (at 1×) into its fill (rowProgress says which row).
+ */
+export type Reveal =
+	| { kind: 'hidden' }
+	| { kind: 'done' }
+	| { kind: 'width'; share: number }
+	| { kind: 'rows'; t: number };
+
+export const HIDDEN: Reveal = { kind: 'hidden' };
+export const DONE: Reveal = { kind: 'done' };
+export const width = (share: number): Reveal => (share >= 1 ? DONE : share <= 0 ? HIDDEN : { kind: 'width', share });
+
+/** What column `index` of the plan shows after `elapsed` ms; `start` = the share of its width shown before
+ * (the logit lens column: it then fills the rest of its width over every row) */
+export function columnReveal(plan: SectionPlan, index: number, elapsed: number, start = 0): Reveal {
 	const cascadeEnd = plan.columns.length * COLUMN_MS;
 	if (elapsed < cascadeEnd || plan.flips === 0) {
-		const share = ease((elapsed - index * COLUMN_MS) / COLUMN_MS);
-		return start + (1 - start) * share;
+		const t = elapsed - index * COLUMN_MS;
+		if (t >= COLUMN_MS) return DONE;
+		if (start > 0) return width(start + (1 - start) * ease(t / COLUMN_MS));
+		return t <= 0 ? HIDDEN : { kind: 'rows', t };
 	}
-	// a flip: every column refills from empty
+	// a flip: every column refills left to right over all rows
 	const flipTime = elapsed - cascadeEnd;
-	if (flipTime >= plan.flips * FLIP_MS) return 1;
-	return ease((flipTime % FLIP_MS) / FLIP_MS);
+	if (flipTime >= plan.flips * FLIP_MS) return DONE;
+	return width(ease((flipTime % FLIP_MS) / FLIP_MS));
+}
+
+/**
+ * The row of `rows` a column filling row by row has reached `t` ms (at 1×) into its fill, and the share of that
+ * row's width shown: SLOW_ROW_MS for each of the first SLOW_ROWS rows, FAST_ROWS_MS for all the others (a column
+ * with only slow rows spreads them over the whole COLUMN_MS). `slow`: the row goes at the readable pace.
+ */
+export function rowProgress(t: number, rows: number): { row: number; share: number; slow: boolean } {
+	if (rows <= 0 || t >= COLUMN_MS) return { row: rows, share: 0, slow: false };
+	const slowRows = Math.min(SLOW_ROWS, rows);
+	const fast = rows - slowRows;
+	const slowMs = fast > 0 ? SLOW_ROW_MS : COLUMN_MS / slowRows;
+	const c = Math.max(0, t);
+	if (c < slowRows * slowMs) {
+		const row = Math.floor(c / slowMs);
+		return { row, share: (c - row * slowMs) / slowMs, slow: true };
+	}
+	const u = ((c - slowRows * slowMs) / FAST_ROWS_MS) * fast;
+	const row = Math.min(rows - 1, slowRows + Math.floor(u));
+	return { row, share: Math.min(1, u - Math.floor(u)), slow: false };
 }
 
 /** The row whose key column the filling queries × keys matrix has reached: rows × share, while it's a train row */

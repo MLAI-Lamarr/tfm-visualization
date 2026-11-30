@@ -17,7 +17,9 @@ import {
 	lensReveal,
 	planDuration,
 	planLayer,
+	rowProgress,
 	sectionPlan,
+	SLOW_ROW_MS,
 	tourSteps
 } from './plan.ts';
 
@@ -32,6 +34,20 @@ describe('timing', () => {
 		expect(ease(0.75) - ease(0.5)).toBeGreaterThan(ease(0.5) - ease(0.25));
 		expect(ease(-1)).toBe(0);
 		expect(ease(2)).toBe(1);
+	});
+
+	it('fills the first two rows one after the other at a readable pace, then every other row fast', () => {
+		expect(rowProgress(0, 23)).toEqual({ row: 0, share: 0, slow: true });
+		expect(rowProgress(SLOW_ROW_MS / 2, 23)).toEqual({ row: 0, share: 0.5, slow: true });
+		expect(rowProgress(SLOW_ROW_MS * 1.5, 23)).toEqual({ row: 1, share: 0.5, slow: true });
+		const fast = rowProgress(2 * SLOW_ROW_MS + 1, 23);
+		expect(fast.row).toBe(2);
+		expect(fast.slow).toBe(false);
+		// the 21 other rows share what is left of the column's time
+		expect(rowProgress(COLUMN_MS - 1, 23).row).toBe(22);
+		expect(rowProgress(COLUMN_MS, 23).row).toBe(23); // done
+		// a single row gets the whole time
+		expect(rowProgress(COLUMN_MS / 2, 1)).toEqual({ row: 0, share: 0.5, slow: true });
 	});
 
 	it('highlights the train row whose key column is being filled', () => {
@@ -76,15 +92,15 @@ describe.skipIf(!v1)('TabPFN v1', () => {
 		expect(plan.lensLayers).toBe(12);
 		expect(planDuration(plan)).toBe(6 * COLUMN_MS + 11 * FLIP_MS);
 
-		// the first column fills while the second waits
-		expect(columnReveal(plan, 0, COLUMN_MS / 2)).toBeCloseTo(0.25);
-		expect(columnReveal(plan, 1, COLUMN_MS / 2)).toBe(0);
+		// the first column fills row by row while the second waits
+		expect(columnReveal(plan, 0, COLUMN_MS / 2)).toEqual({ kind: 'rows', t: COLUMN_MS / 2 });
+		expect(columnReveal(plan, 1, COLUMN_MS / 2)).toEqual({ kind: 'hidden' });
 		expect(planLayer(plan, 6 * COLUMN_MS - 1)).toBe(0);
-		// each flip shows the next layer and refills every column
+		// each flip shows the next layer and refills every column left to right over all rows
 		expect(planLayer(plan, 6 * COLUMN_MS + 1)).toBe(1);
-		expect(columnReveal(plan, 5, 6 * COLUMN_MS + FLIP_MS / 2)).toBeCloseTo(0.25);
+		expect(columnReveal(plan, 5, 6 * COLUMN_MS + FLIP_MS / 2)).toEqual({ kind: 'width', share: 0.25 });
 		expect(planLayer(plan, planDuration(plan))).toBe(11);
-		expect(columnReveal(plan, 0, planDuration(plan))).toBe(1);
+		expect(columnReveal(plan, 0, planDuration(plan))).toEqual({ kind: 'done' });
 
 		// the lens fills one layer per flip, and leaves the final decoder for the prediction step
 		expect(lensReveal(plan, 6 * COLUMN_MS - 1)).toBe(0);
@@ -99,7 +115,7 @@ describe.skipIf(!v1)('TabPFN v1', () => {
 		expect(plan.columns.map((c) => c.id)).toEqual(['final', 'logit-lens']);
 		expect(plan.flips).toBe(0);
 		const start = lensDone(12);
-		expect(columnReveal(plan, 1, COLUMN_MS, start)).toBeCloseTo(start); // its turn hasn't come
-		expect(columnReveal(plan, 1, 2 * COLUMN_MS, start)).toBe(1);
+		expect(columnReveal(plan, 1, COLUMN_MS, start)).toEqual({ kind: 'width', share: start }); // its turn hasn't come
+		expect(columnReveal(plan, 1, 2 * COLUMN_MS, start)).toEqual({ kind: 'done' });
 	});
 });

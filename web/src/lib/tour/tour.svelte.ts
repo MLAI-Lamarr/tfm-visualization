@@ -11,6 +11,8 @@ import type { Manifest } from '#lib/types.ts';
 import {
 	columnReveal,
 	COLUMN_MS,
+	DONE,
+	HIDDEN,
 	keyRow,
 	LENS_COLUMN,
 	lensDone,
@@ -18,10 +20,13 @@ import {
 	planDuration,
 	planLayer,
 	READ_MS,
+	rowProgress,
 	sectionPlan,
 	SETUP_STEPS,
 	SPEEDS,
 	tourSteps,
+	width,
+	type Reveal,
 	type SectionPlan,
 	type TourStep
 } from './plan.ts';
@@ -199,69 +204,107 @@ export class Tour {
 		}
 	}
 
-	/** How much of a flow column is revealed now (1 = all; the tour off reveals everything) */
-	reveal(sectionIndex: number, column: string): number {
-		if (!this.active) return 1;
+	/** What a flow column shows now (everything when the tour is off) */
+	reveal(sectionIndex: number, column: string): Reveal {
+		if (!this.active) return DONE;
 		const step = this.step;
-		if (step.kind === 'wrapup') return 1;
-		if (step.kind !== 'section') return 0;
+		if (step.kind === 'wrapup') return DONE;
+		if (step.kind !== 'section') return HIDDEN;
 		const structure = this.app.manifest!.structure;
 		const lensIndex = structure.sections.findIndex((s) => s.id === structure.logit_lens?.section);
 		const lensLayers = lensIndex >= 0 ? (structure.sections[lensIndex].layers?.count ?? 0) : 0;
 		const lensBefore = lensIndex >= 0 && lensIndex < step.index;
-		if (sectionIndex < step.index) return 1;
+		if (sectionIndex < step.index) return DONE;
 		if (sectionIndex > step.index) {
-			if (column !== LENS_COLUMN) return 0;
-			if (lensBefore) return lensDone(lensLayers);
-			return lensIndex === step.index && this.plan ? lensReveal(this.plan, this.elapsed) : 0;
+			if (column !== LENS_COLUMN) return HIDDEN;
+			if (lensBefore) return width(lensDone(lensLayers));
+			return lensIndex === step.index && this.plan ? width(lensReveal(this.plan, this.elapsed)) : HIDDEN;
 		}
 		const plan = this.plan;
 		const i = plan?.columns.findIndex((c) => c.id === column) ?? -1;
-		if (!plan || i < 0) return 1;
+		if (!plan || i < 0) return DONE;
 		const start = column === LENS_COLUMN && lensBefore ? lensDone(lensLayers) : 0;
 		return columnReveal(plan, i, this.elapsed, start);
 	}
 
-	/** Apply the reveal to every flow column, and hover the row whose key the filling matrix has reached */
+	/**
+	 * Apply the reveal to every flow column: a hidden one hides its body (app.css), a partly shown one gets a clip
+	 * polygon in its own coordinates. Row by row, the rows are the flow's row bands (a collapsed gap and the
+	 * train/test border are shown with the row below them, a gap at the end with the column's end), or a
+	 * queries × keys matrix's own rows (its canvas).
+	 */
 	private sync() {
 		const sections = this.app.manifest?.structure.sections ?? [];
+		let bands: DOMRect[] | null = null; // measured once per frame, when a column needs them
+		const bandRects = () =>
+			(bands ??= [...document.querySelectorAll<HTMLElement>('[data-band-row]')].map((b) =>
+				b.getBoundingClientRect()
+			));
 		for (const el of document.querySelectorAll<HTMLElement>('[data-section]')) {
 			const index = sections.findIndex((s) => s.id === el.dataset.section);
 			for (const col of el.querySelectorAll<HTMLElement>('[data-col]')) {
-				const value = index < 0 ? 1 : this.reveal(index, col.dataset.col!);
-				if (value >= 1) {
+				const reveal = index < 0 ? DONE : this.reveal(index, col.dataset.col!);
+				const clip = reveal.kind === 'hidden' || reveal.kind === 'done' ? null : this.clipPath(col, reveal, bandRects);
+				if (reveal.kind === 'done' || (reveal.kind !== 'hidden' && clip === null)) {
 					if (col.hasAttribute('data-reveal')) {
 						col.removeAttribute('data-reveal');
-						col.style.removeProperty('--reveal');
+						col.style.removeProperty('clip-path');
 					}
+				} else if (reveal.kind === 'hidden') {
+					col.setAttribute('data-reveal', '0');
+					col.style.removeProperty('clip-path');
 				} else {
-					col.setAttribute('data-reveal', value <= 0 ? '0' : '');
-					col.style.setProperty('--reveal', value.toFixed(4));
+					col.setAttribute('data-reveal', '');
+					col.style.setProperty('clip-path', clip!);
 				}
 			}
 		}
 		this.hoverKey();
 	}
 
-	/** While a queries × keys matrix fills, the row of the key column it has reached is highlighted */
+	/** The clip polygon of a partly shown column (null: nothing left to hide) */
+	private clipPath(col: HTMLElement, reveal: Reveal, bandRects: () => DOMRect[]): string | null {
+		const box = col.getBoundingClientRect();
+		const w = box.width;
+		const far = 4000; // past every edge: overflowing arrows stay visible where the rows are shown
+		const polygon = (top: number, bottom: number, x: number) => {
+			const [t, b] = [top - box.top, bottom - box.top];
+			return `polygon(${-far}px ${-far}px, ${w + far}px ${-far}px, ${w + far}px ${t}px, ${x}px ${t}px, ${x}px ${b}px, ${-far}px ${b}px)`;
+		};
+		const units = bandRects();
+		if (reveal.kind === 'width') {
+			const firstLine = document.querySelector('[data-band-row], [data-band-gap]')?.getBoundingClientRect();
+			return polygon(firstLine?.top ?? box.top, box.bottom + far, reveal.share * w);
+		}
+		if (reveal.kind !== 'rows') return null;
+		const matrix = this.isKeyMatrix(col) ? col.querySelector('canvas')?.getBoundingClientRect() : undefined;
+		if (matrix && this.app.result) {
+			const rows = this.app.result.rows;
+			const { row, share } = rowProgress(reveal.t, rows);
+			if (row >= rows) return null;
+			const h = matrix.height / rows;
+			return polygon(matrix.top + row * h, matrix.top + (row + 1) * h, matrix.left - box.left + share * matrix.width);
+		}
+		const { row, share } = rowProgress(reveal.t, units.length);
+		if (row >= units.length) return null;
+		return polygon(units[row].top, units[row].bottom, share * w);
+	}
+
+	private isKeyMatrix(col: HTMLElement): boolean {
+		return !!this.plan?.columns.find((c) => c.id === col.dataset.col)?.keys;
+	}
+
+	/** While the first rows (queries) of a queries × keys matrix fill, the row of the key they have reached is highlighted */
 	private hoverKey() {
 		const plan = this.plan;
 		const result = this.app.result;
 		if (!plan || !result || !this.animating) return;
 		const i = Math.floor(this.elapsed / COLUMN_MS);
 		const column = plan.columns[i];
-		if (!column?.keys) return this.clearHover();
-		const col = document.querySelector<HTMLElement>(
-			`[data-section="${plan.section.id}"] [data-col="${column.id}"]`
-		);
-		const body = col && [...col.children].find((c) => !c.classList.contains('title'));
-		const canvas = col?.querySelector('canvas');
-		if (!body || !canvas) return;
-		// the clip reveals the column's body left to right; where is that edge on the matrix?
-		const box = body.getBoundingClientRect();
-		const matrix = canvas.getBoundingClientRect();
-		const edge = box.left + box.width * columnReveal(plan, i, this.elapsed);
-		const row = keyRow((edge - matrix.left) / matrix.width, result.rows, result.trainSize);
+		const reveal = column?.keys ? columnReveal(plan, i, this.elapsed) : null;
+		if (reveal?.kind !== 'rows') return this.clearHover();
+		const { share, slow } = rowProgress(reveal.t, result.rows);
+		const row = slow ? keyRow(share, result.rows, result.trainSize) : null;
 		if (row === null) return this.clearHover();
 		if (this.app.hover !== row) this.app.hover = row;
 		this.hovered = row;
