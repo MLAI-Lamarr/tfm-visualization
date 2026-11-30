@@ -82,3 +82,19 @@ body {
 		14px/1.4 system-ui,
 		sans-serif;
 }
+
+/* The guided tour (lib/tour/tour.svelte.ts) uncovers flow columns: a partly shown one carries data-reveal="" and a
+   clip polygon (its rows one after the other, or a share of its width); an unvisited one (data-reveal="0") hides its
+   body but keeps its title and cell headers, so the road ahead shows, and a dashed outline. */
+[data-reveal='0'] > :not(.title, .header) {
+	clip-path: inset(0 100% 0 0);
+}
+[data-reveal='0'] {
+	outline: 1px dashed var(--border);
+	outline-offset: -1px;
+	border-radius: 4px;
+}
+/* while the tour draws an attention computing cell by cell, the matrix's own arrows and ribbons (pinned row) wait */
+[data-computing] .flow > :not(.matrix) {
+	visibility: hidden;
+}

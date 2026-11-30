@@ -11,7 +11,7 @@ import torch
 
 from tfm_viz import EXPORTS_DIR
 from tfm_viz.exporters import REGISTRY
-from tfm_viz.structure import validate_structure
+from tfm_viz.structure import validate_explanations, validate_structure
 
 OPSET = 17
 
@@ -43,7 +43,8 @@ def main() -> None:
     sample_inputs = {k: v.numpy() for k, v in spec.sample_inputs.items()}
     if "structure" in spec.metadata:
         ranks = {name: a.ndim for name, a in zip(spec.output_names, torch_outputs)}
-        if errors := validate_structure(spec.metadata["structure"], spec.input_names, ranks):
+        structure = spec.metadata["structure"]
+        if errors := validate_structure(structure, spec.input_names, ranks) + validate_explanations(structure):
             raise SystemExit("invalid structure spec:\n  " + "\n  ".join(errors))
     manifest = {
         "model": spec.name,

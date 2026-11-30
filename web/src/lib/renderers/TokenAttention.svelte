@@ -1,7 +1,7 @@
 <script lang="ts">
 	// (rows, batch, heads, queries, tokens): attention within each row. In the flow, the pinned
-	// row's whole query tokens × tokens matrix of the selected head, placed level with that row
-	// (clamped to the column). Arrows come from the pinned row's token sub-strips in the tokens
+	// row's whole query tokens × tokens matrix of the selected head, at a fixed place: centered on the
+	// rows like the other matrices, so pinning another row never moves it. Arrows come from the pinned row's token sub-strips in the tokens
 	// column to the left: the selected query token's (along the top of the row) and every key
 	// token's (along its bottom), into the selected token's matrix row; a ribbon carries that row on
 	// to the selected token in the next column. A click on a matrix row selects that query token;
@@ -48,7 +48,10 @@
 	const band = $derived({ top: center - ROW / 2 + 1, bottom: center + ROW / 2 - 1 });
 	/** room above the matrix for its headline, below the column's title */
 	const HEADLINE = 20;
-	const top = $derived(Math.max(Math.min(center - size.height / 2, height - size.height), HEADLINE));
+	/** room below it for the arrow into a key column and the note (the selected token is only a key) */
+	const BELOW = 56;
+	/** fixed: centered on the rows (never on the pinned row), so it stands still while rows are pinned */
+	const top = $derived(Math.max(HEADLINE, Math.min((height - size.height) / 2, height - size.height - BELOW)));
 	/** the selected token is only a key here (the last encoder layer's queries are the readout tokens) */
 	const asKey = $derived(token >= queries);
 	/** the arrows enter at the selected query's row, or (as a key) at the matrix's middle */

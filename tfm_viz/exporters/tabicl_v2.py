@@ -21,6 +21,7 @@ from tfm_viz import WEIGHTS_DIR
 from tfm_viz.data import sample_task
 from tfm_viz.exporters.base import ExportSpec, Hook, HookCapture, dynamic_axes_from, take
 from tfm_viz.exporters.readout import INTERVAL, READOUT_SUFFIXES, REGRESSION_SUFFIXES, readouts, regression_readout
+from tfm_viz.explanations import explain
 from tfm_viz.structure import MAX_FEATURES, SECTION_INPUT, attention_stages, stage
 
 # variant -> local checkpoint path
@@ -207,7 +208,7 @@ class Variant:
                 "config": {**V2_CONFIG, "max_classes": MAX_CLASSES if self.task == "classification" else 0},
                 **({"softmax_temperature": SOFTMAX_TEMPERATURE} if self.task == "classification" else {}),
                 "output_axes": self.output_axes,
-                "structure": structure(self.task),
+                "structure": explain(structure(self.task), f"tabicl_v2_{self.variant}"),
                 "notes": notes(self.task),
             },
         )

@@ -42,7 +42,7 @@
 </script>
 
 <div class="source">
-	<label title={dataset.description}>
+	<label title={dataset.description} data-tour="dataset">
 		Dataset
 		<select value={dataset.name} onchange={(e) => app.selectDataset(e.currentTarget.value)} data-testid="dataset">
 			{#each groups as g}

@@ -2,7 +2,7 @@
  * Shapes of the files scripts/publish_web.py writes to static/data/. The manifest's `structure`
  * says what the graph computes (see tfm_viz/structure.py); how it is shown is decided here, in
  * renderers/index.ts (kind -> renderer) and view.ts (section role -> presentation).
- * tests/test_structure.py checks that Kind, Slot, SectionRole, Module, LensSource, InputBinding and Task match the Python side.
+ * tests/test_structure.py checks that Kind, Slot, SectionRole, Module, LensSource, InputBinding, Task and ReferenceSource match the Python side.
  */
 
 /** What an output tensor is (shape kinds) or how it was computed (operation kinds) */
@@ -41,6 +41,14 @@ export type SectionRole = 'preprocessing' | 'embedding' | 'layer' | 'prediction'
 export type Module = 'input' | 'compression' | 'icl' | 'output';
 /** Where a logit lens' per-layer readouts come from */
 export type LensSource = 'trained' | 'final_head';
+/** Where a section's explanation comes from */
+export type ReferenceSource = 'paper' | 'blog' | 'code';
+/** A place in a model's paper, blog post or code (the guided tour) */
+export interface Reference {
+	source: ReferenceSource;
+	label: string;
+	url: string;
+}
 /** What a graph input means, i.e. how the UI fills it */
 export type InputBinding = 'features' | 'labels' | 'targets' | 'train_size' | 'num_classes' | 'default_layer_weights';
 /** What the model predicts */
@@ -73,6 +81,9 @@ export interface Section {
 	layers?: { count: number; heads: number };
 	/** token sections: the first `readout` tokens are readout tokens, then one per cell */
 	tokens?: { readout: number };
+	/** what the section does, in plain words, and where the source says so (the guided tour); absent in an older export */
+	explanation?: string;
+	references?: Reference[];
 }
 
 /** A classification decoder's outputs: class probabilities and test accuracy (the final one also the predicted class) */
@@ -110,6 +121,8 @@ export interface Structure {
 	/** what each module the sections use does in this model */
 	modules: Partial<Record<Module, { description: string }>>;
 	sections: Section[];
+	/** one line: what the model is (the guided tour); absent in an older export */
+	summary?: string;
 }
 
 export interface TensorInfo {
@@ -169,6 +182,8 @@ export interface ModelEntry {
 	title: string;
 	/** absent in an older index.json = classification */
 	task?: Task;
+	/** one line: what the model is (the guided tour) */
+	summary?: string;
 }
 
 export interface Index {
