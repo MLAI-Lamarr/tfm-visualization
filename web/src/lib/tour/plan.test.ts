@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { lensShare, lensWidth, lensX } from '#lib/lens.ts';
 import type { Manifest } from '#lib/types.ts';
 import {
+	columnAt,
 	columnReveal,
 	COLUMN_MS,
 	ease,
@@ -15,6 +16,8 @@ import {
 	keyRow,
 	lensDone,
 	lensReveal,
+	MATRIX_ROW_MS,
+	matrixMs,
 	planDuration,
 	planLayer,
 	rowProgress,
@@ -121,6 +124,25 @@ describe.skipIf(!v1)('TabPFN v1', () => {
 		expect(lensReveal(plan, 6 * COLUMN_MS + FLIP_MS)).toBeCloseTo(lensShare(1, 13));
 		expect(lensReveal(plan, planDuration(plan))).toBeCloseTo(lensDone(12));
 		expect(lensDone(12)).toBeLessThan(1);
+	});
+
+	it('a queries × keys matrix fills every row visibly left to right, so it takes longer', () => {
+		const plan = sectionPlan(structure, section('layer'), 60);
+		const m = matrixMs(60);
+		expect(m).toBe(2 * SLOW_ROW_MS + 58 * MATRIX_ROW_MS);
+		expect(plan.columns.map((c) => c.ms)).toEqual([COLUMN_MS, m, m, COLUMN_MS, COLUMN_MS, COLUMN_MS]);
+		expect(planDuration(plan)).toBe(4 * COLUMN_MS + 2 * m + 11 * FLIP_MS);
+		expect(columnAt(plan, COLUMN_MS + 1)).toBe(1);
+		expect(columnAt(plan, COLUMN_MS + m + 1)).toBe(2);
+		expect(columnReveal(plan, 2, COLUMN_MS + m + 10)).toEqual({ kind: 'rows', t: 10 });
+		// a fast row of the matrix takes MATRIX_ROW_MS; the matrix is done after matrixMs
+		const fast = rowProgress(2 * SLOW_ROW_MS + 1.5 * MATRIX_ROW_MS, 60, 0, MATRIX_ROW_MS);
+		expect(fast.row).toBe(3);
+		expect(fast.share).toBeCloseTo(0.5);
+		expect(rowProgress(m - 1, 60, 0, MATRIX_ROW_MS).row).toBe(59);
+		expect(rowProgress(m, 60, 0, MATRIX_ROW_MS).row).toBe(60);
+		// in a flip it is squeezed into FLIP_MS like every column
+		expect(columnReveal(plan, 1, 4 * COLUMN_MS + 2 * m + FLIP_MS / 2)).toEqual({ kind: 'rows', t: m / 2 });
 	});
 
 	it('the prediction section finishes the logit lens column', () => {

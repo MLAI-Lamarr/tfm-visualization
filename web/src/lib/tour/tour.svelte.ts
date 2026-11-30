@@ -10,13 +10,14 @@ import type { App } from '#lib/state/app.svelte.ts';
 import type { Manifest } from '#lib/types.ts';
 import {
 	columnReveal,
-	COLUMN_MS,
+	columnAt,
 	DONE,
 	HIDDEN,
 	keyRow,
 	LENS_COLUMN,
 	lensDone,
 	lensReveal,
+	MATRIX_ROW_MS,
 	planDuration,
 	planLayer,
 	READ_MS,
@@ -175,7 +176,7 @@ export class Tour {
 		if (this.index >= SETUP_STEPS && app.pinned === null && app.result) app.pick(app.result.trainSize);
 		if (step.kind === 'section') {
 			const structure = app.manifest!.structure;
-			this.plan = sectionPlan(structure, step.section);
+			this.plan = sectionPlan(structure, step.section, app.result?.rows ?? 0);
 			this.elapsed = reducedMotion() ? planDuration(this.plan) : 0;
 			this.animating = this.elapsed < planDuration(this.plan);
 			app.collapsed[step.section.id] = false;
@@ -300,7 +301,7 @@ export class Tour {
 		const matrix = this.isKeyMatrix(col) ? col.querySelector('canvas')?.getBoundingClientRect() : undefined;
 		if (matrix && this.app.result) {
 			const rows = this.app.result.rows;
-			const { row, share } = rowProgress(reveal.t, rows, firstListedRow());
+			const { row, share } = rowProgress(reveal.t, rows, firstListedRow(), MATRIX_ROW_MS);
 			if (row >= rows) return null;
 			const h = matrix.height / rows;
 			return polygon(matrix.top + row * h, matrix.top + (row + 1) * h, matrix.left - box.left + share * matrix.width);
@@ -319,11 +320,11 @@ export class Tour {
 		const plan = this.plan;
 		const result = this.app.result;
 		if (!plan || !result || !this.animating) return;
-		const i = Math.floor(this.elapsed / COLUMN_MS);
+		const i = columnAt(plan, this.elapsed);
 		const column = plan.columns[i];
 		const reveal = column?.keys ? columnReveal(plan, i, this.elapsed) : null;
 		if (reveal?.kind !== 'rows') return this.clearHover();
-		const { share, slow } = rowProgress(reveal.t, result.rows, firstListedRow());
+		const { share, slow } = rowProgress(reveal.t, result.rows, firstListedRow(), MATRIX_ROW_MS);
 		const row = slow ? keyRow(share, result.rows, result.trainSize) : null;
 		if (row === null) return this.clearHover();
 		if (this.app.hover !== row) this.app.hover = row;
@@ -347,7 +348,7 @@ export class Tour {
 		const m = col.querySelector('canvas')?.getBoundingClientRect();
 		if (!m) return;
 		const n = result.rows;
-		const { row: q, share, slow } = rowProgress(t, n, firstListedRow());
+		const { row: q, share, slow } = rowProgress(t, n, firstListedRow(), MATRIX_ROW_MS);
 		const k = Math.min(n - 1, Math.floor(share * n));
 		const [cw, ch] = [m.width / n, m.height / n];
 		const cell = { left: m.left + k * cw, top: m.top + q * ch, width: cw, height: ch };
@@ -380,7 +381,7 @@ export class Tour {
 	private computingColumn(): { col: HTMLElement; column: PlanColumn; t: number } | null {
 		const plan = this.plan;
 		if (!this.active || !plan || !this.animating || !this.app.result) return null;
-		const i = Math.floor(this.elapsed / COLUMN_MS);
+		const i = columnAt(plan, this.elapsed);
 		const column = plan.columns[i];
 		if (!column?.computes || i >= plan.columns.length) return null;
 		const reveal = columnReveal(plan, i, this.elapsed);
