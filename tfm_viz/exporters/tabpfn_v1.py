@@ -14,6 +14,7 @@ from tfm_viz import WEIGHTS_DIR
 from tfm_viz.data import sample_task
 from tfm_viz.exporters.base import ExportSpec, HookCapture
 from tfm_viz.exporters.readout import READOUT_SUFFIXES, readouts
+from tfm_viz.explanations import explain
 from tfm_viz.structure import MAX_FEATURES, SECTION_INPUT, add_norm_breakdown, attention_stages, stage
 
 CHECKPOINT = WEIGHTS_DIR / "tabpfn_v1" / CHECKPOINT_NAME
@@ -219,7 +220,8 @@ def build() -> ExportSpec:
             "layer_hooks": list(LAYER_HOOKS),
             "probe_layers": list(PROBE_LAYERS),
             "softmax_temperature": SOFTMAX_TEMPERATURE,
-            "structure": structure(config["nhead"], config["num_features"], config["max_num_classes"]),
+            "structure": explain(structure(config["nhead"], config["num_features"], config["max_num_classes"]),
+                                 "tabpfn_v1"),
             "notes": {
                 "x": "(rows, batch, features) raw features, train rows first, at most num_features "
                      "features (extra ones are dropped); NaN = missing",

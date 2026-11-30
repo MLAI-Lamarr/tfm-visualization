@@ -9,8 +9,8 @@ import torch
 
 from tfm_viz import ROOT
 from tfm_viz.exporters import REGISTRY
-from tfm_viz.structure import (INPUT_BINDINGS, KINDS, LENS_SOURCES, MAX_FEATURES, MODULES, SECTION_ROLES, TASKS, stage,
-                               validate_structure)
+from tfm_viz.structure import (INPUT_BINDINGS, KINDS, LENS_SOURCES, MAX_FEATURES, MODULES, REFERENCE_SOURCES,
+                               SECTION_ROLES, TASKS, stage, validate_explanations, validate_structure)
 
 TYPES_TS = ROOT / "web" / "src" / "lib" / "types.ts"
 
@@ -30,11 +30,14 @@ def test_structure_matches_graph(model):
         outputs = spec.module(*spec.sample_inputs.values())
     ranks = {name: t.ndim for name, t in zip(spec.output_names, outputs)}
     assert validate_structure(spec.metadata["structure"], spec.input_names, ranks) == []
+    # the guided tour has a step per section: every one is explained, with references
+    assert validate_explanations(spec.metadata["structure"]) == []
 
 
 @pytest.mark.parametrize("name, values", [("Kind", KINDS), ("Slot", {s for _, slots in KINDS.values() for s in slots}),
                                           ("SectionRole", SECTION_ROLES), ("InputBinding", INPUT_BINDINGS),
-                                          ("LensSource", LENS_SOURCES), ("Module", MODULES), ("Task", TASKS)])
+                                          ("LensSource", LENS_SOURCES), ("Module", MODULES), ("Task", TASKS),
+                                          ("ReferenceSource", REFERENCE_SOURCES)])
 def test_frontend_knows_vocabulary(name, values):
     assert ts_union(name) == set(values)
 
@@ -134,3 +137,16 @@ def test_per_layer_titles_may_name_a_part():
     assert validate_structure(structure, [], {"p": 1}) == []
     structure["sections"][1]["title"] = "Compression block"
     assert any("is titled 'Compression layer'" in e for e in validate_structure(structure, [], {"p": 1}))
+
+
+def test_validate_explanations():
+    good = {"source": "paper", "label": "Paper §3", "url": "https://arxiv.org/abs/1"}
+    structure = {"summary": "a model", "sections": [{"id": "a", "explanation": "does a", "references": [good]}]}
+    assert validate_explanations(structure) == []
+    structure = {"sections": [{"id": "a", "explanation": " ", "references": []},
+                              {"id": "b", "explanation": "b", "references": [{**good, "source": "tweet"}]},
+                              {"id": "c", "explanation": "c", "references": [{**good, "url": "ftp://x"}]}]}
+    errors = validate_explanations(structure)
+    assert errors == ["no summary", "section a: no explanation", "section a: no references",
+                      "section b: unknown reference source 'tweet'",
+                      "section c: reference 'Paper §3' needs a label and an https url"]

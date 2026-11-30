@@ -18,6 +18,7 @@ from tfm_viz import WEIGHTS_DIR
 from tfm_viz.data import sample_task
 from tfm_viz.exporters.base import ExportSpec, Hook, HookCapture, dynamic_axes_from, take
 from tfm_viz.exporters.readout import READOUT_SUFFIXES, readouts
+from tfm_viz.explanations import explain
 from tfm_viz.structure import MAX_FEATURES, SECTION_INPUT, attention_stages, stage
 
 CHECKPOINT = WEIGHTS_DIR / "kumo_tabular" / "classifier.pt"
@@ -364,7 +365,7 @@ def build() -> ExportSpec:
             "config": CONFIG,
             "softmax_temperature": SOFTMAX_TEMPERATURE,
             "output_axes": OUTPUT_AXES,
-            "structure": structure(),
+            "structure": explain(structure(), "kumo_tabular"),
             "notes": {
                 "x": "(rows, batch, features) raw features, train rows first, at most 12 features; NaN = missing",
                 "y": "(rows, batch) class index as float; train rows feed the model, test rows only feed the "
