@@ -3,6 +3,7 @@
  * request of each priority waits; older waiting requests resolve to null (superseded). Background
  * runs (the plot's decision regions) start only when no main run waits.
  */
+import { basePath } from '#lib/data.ts';
 import type { Manifest, Tensors } from '#lib/types.ts';
 import type { RequestBody, Response } from './protocol.ts';
 
@@ -46,7 +47,7 @@ export class Engine {
 				chunks: manifest.chunks,
 				model: manifest.model,
 				hash: manifest.onnx_sha256,
-				wasmPaths: '/ort/'
+				wasmPaths: `${basePath()}/ort/`
 			},
 			onProgress
 		);

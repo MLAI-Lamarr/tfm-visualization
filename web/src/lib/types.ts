@@ -184,6 +184,23 @@ export interface ModelEntry {
 	task?: Task;
 	/** one line: what the model is (the guided tour) */
 	summary?: string;
+	/** sources and licenses (tfm_viz/credits.py); the license files sit next to the model's chunks */
+	credits?: Credits;
+}
+
+export interface CreditSource {
+	label: string;
+	url: string;
+	/** SPDX identifier */
+	license: string;
+}
+
+export interface Credits {
+	copyright: string;
+	code: CreditSource;
+	weights: CreditSource;
+	/** LICENSE, NOTICE and WEIGHTS_LICENSE where present */
+	files: string[];
 }
 
 export interface Index {

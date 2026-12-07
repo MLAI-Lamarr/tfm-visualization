@@ -1,10 +1,14 @@
 /** Loads what scripts/publish_web.py writes to static/data/. */
+import { resolve } from '$app/paths';
 import type { Dataset, Index, Manifest } from '#lib/types.ts';
 
-export const DATA_URL = '/data';
+/** The site's base path ('' locally, '/tfm-visualization' on GitHub Pages: paths.base in vite.config.ts) */
+export const basePath = () => resolve('/').replace(/\/$/, '');
+
+export const dataUrl = () => `${basePath()}/data`;
 
 async function getJson<T>(path: string): Promise<T> {
-	const response = await fetch(`${DATA_URL}/${path}`);
+	const response = await fetch(`${dataUrl()}/${path}`);
 	if (!response.ok) {
 		throw new Error(`${path}: ${response.status}. Run scripts/publish_web.py first.`);
 	}
@@ -21,4 +25,4 @@ export async function loadDataset(name: string): Promise<Dataset> {
 	}
 	return dataset;
 }
-export const modelUrl = (model: string) => `${DATA_URL}/models/${model}`;
+export const modelUrl = (model: string) => `${dataUrl()}/models/${model}`;

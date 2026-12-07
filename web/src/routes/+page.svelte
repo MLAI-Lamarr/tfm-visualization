@@ -3,6 +3,7 @@
 	import FormulaDialog from '#lib/components/FormulaDialog.svelte';
 	import ImportDialog from '#lib/components/ImportDialog.svelte';
 	import LayerNavigator from '#lib/components/LayerNavigator.svelte';
+	import LicensesDialog from '#lib/components/LicensesDialog.svelte';
 	import PlotDialog from '#lib/components/PlotDialog.svelte';
 	import RunBar from '#lib/components/RunBar.svelte';
 	import SampleControls from '#lib/components/SampleControls.svelte';
@@ -18,6 +19,7 @@
 	const app = new App();
 	app.init();
 	const tour = new Tour(app);
+	let licenses = $state(false);
 
 	// a CSV file dropped anywhere on the page opens the import dialog with it
 	const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
@@ -66,10 +68,16 @@
 		{#if app.result && (!tour.active || tour.step.kind === 'wrapup')}<div class="summary"><LayerNavigator {app} /></div>{/if}
 	{/if}
 </main>
+<footer>
+	<button class="link" onclick={() => (licenses = true)} data-testid="licenses">Models &amp; licenses</button>
+	<span>·</span>
+	<a href="https://github.com/MLAI-Lamarr/tfm-visualization" target="_blank" rel="noopener">Source on GitHub</a>
+</footer>
 <ImportDialog {app} />
 <FormulaDialog {app} />
 <PlotDialog {app} />
 <TourOverlay {app} {tour} />
+<LicensesDialog {app} bind:open={licenses} />
 <Tooltip />
 
 <style>
@@ -116,5 +124,24 @@
 	.summary {
 		margin-top: 16px;
 		max-width: 720px;
+	}
+	footer {
+		display: flex;
+		gap: 8px;
+		padding: 8px 16px 16px;
+		color: var(--muted);
+		font-size: 12px;
+	}
+	.link {
+		border: none;
+		background: none;
+		padding: 0;
+		color: inherit;
+		font: inherit;
+		text-decoration: underline;
+		cursor: pointer;
+	}
+	footer a {
+		color: inherit;
 	}
 </style>
