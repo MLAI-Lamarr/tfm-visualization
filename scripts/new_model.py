@@ -175,6 +175,7 @@ from tfm_$name import Preprocessor, load_model
 
 from tfm_viz import WEIGHTS_DIR
 from tfm_viz.data import sample_task
+from tfm_viz.explanations import explain
 from tfm_viz.exporters.base import ExportSpec, Hook, HookCapture, dynamic_axes_from, take
 from tfm_viz.exporters.readout import READOUT_SUFFIXES, readouts
 from tfm_viz.structure import MAX_FEATURES, SECTION_INPUT, attention_stages, stage
@@ -271,7 +272,8 @@ def build() -> ExportSpec:
         output_names=OUTPUT_NAMES,
         dynamic_axes=dynamic_axes_from(axes, DYNAMIC),
         metadata={"title": "$title", "softmax_temperature": SOFTMAX_TEMPERATURE, "output_axes": OUTPUT_AXES,
-                  "structure": structure(), "notes": {}},
+                  # the guided tour's texts: add the model to tfm_viz/explanations.py (SUMMARIES, TEXTS)
+                  "structure": explain(structure(), "$name"), "notes": {}},
     )
 ''',
     "scripts/make_reference_$name.py": '''"""Write tests/fixtures/${name}_reference.npz from the upstream $title code ($upstream, pinned in

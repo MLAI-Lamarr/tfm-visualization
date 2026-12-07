@@ -21,7 +21,8 @@
 	const inCell = $derived(new Set(app.cells?.features(app.cellIndex) ?? []));
 	const columns = $derived(features.length + (hidden > 0 ? 1 : 0) + 4);
 	// Predictions only while they belong to the shown input
-	const pred = $derived(app.stale ? undefined : app.result?.outputs[app.manifest!.structure.final.pred]);
+	// the guided tour keeps the predictions back until its prediction step
+	const pred = $derived(app.stale || app.predictionsHidden ? undefined : app.result?.outputs[app.manifest!.structure.final.pred]);
 	// regression: y and ŷ are numbers on one color scale, ŷ's tooltip gives its 10–90% interval
 	const regression = $derived(dataset.task === 'regression');
 	const final = $derived(app.manifest?.structure.final);

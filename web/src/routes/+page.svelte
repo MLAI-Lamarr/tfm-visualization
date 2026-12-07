@@ -6,8 +6,10 @@
 	import PlotDialog from '#lib/components/PlotDialog.svelte';
 	import RunBar from '#lib/components/RunBar.svelte';
 	import SampleControls from '#lib/components/SampleControls.svelte';
+	import TourOverlay from '#lib/components/TourOverlay.svelte';
 	import { layoutStyle } from '#lib/layout.ts';
 	import { App } from '#lib/state/app.svelte.ts';
+	import { Tour } from '#lib/tour/tour.svelte.ts';
 	import type { Task } from '#lib/types.ts';
 	import Tooltip from '#lib/viz/Tooltip.svelte';
 
@@ -15,6 +17,7 @@
 
 	const app = new App();
 	app.init();
+	const tour = new Tour(app);
 
 	// a CSV file dropped anywhere on the page opens the import dialog with it
 	const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
@@ -34,13 +37,13 @@
 <header>
 	<h1>TFM Explainer</h1>
 	{#if app.models.length > 0}
-		<label class="model">
+		<label class="model" data-tour="task">
 			Task
 			<select data-testid="task" value={app.task} onchange={(e) => app.selectTask(e.currentTarget.value as Task)}>
 				{#each app.tasks as task (task)}<option value={task}>{TASK_TITLES[task]}</option>{/each}
 			</select>
 		</label>
-		<label class="model">
+		<label class="model" data-tour="model">
 			Model
 			<select data-testid="model" value={app.manifest?.model} onchange={(e) => app.selectModel(e.currentTarget.value)}>
 				{#each app.taskModels as model (model.name)}<option value={model.name}>{model.title}</option>{/each}
@@ -48,6 +51,8 @@
 		</label>
 	{/if}
 	{#if app.dataset}<span class="dataset">{app.dataset.title}</span>{/if}
+	<button class="tour" onclick={() => tour.start()} disabled={!app.manifest || tour.active} data-testid="tour-start"
+		title="Step through the forward pass, from choosing a task to the prediction">Guided tour</button>
 </header>
 
 <main style={layoutStyle}>
@@ -57,12 +62,14 @@
 	</div>
 	{#if app.dataset && app.manifest}
 		<Flow {app} />
-		{#if app.result}<div class="summary"><LayerNavigator {app} /></div>{/if}
+		<!-- the logit-lens summary gives the predictions away: the tour shows it with the wrap-up -->
+		{#if app.result && (!tour.active || tour.step.kind === 'wrapup')}<div class="summary"><LayerNavigator {app} /></div>{/if}
 	{/if}
 </main>
 <ImportDialog {app} />
 <FormulaDialog {app} />
 <PlotDialog {app} />
+<TourOverlay {app} {tour} />
 <Tooltip />
 
 <style>
@@ -92,6 +99,10 @@
 	}
 	.dataset {
 		color: var(--muted);
+	}
+	.tour {
+		margin-left: auto;
+		align-self: center;
 	}
 	main {
 		padding: 8px 16px 32px;

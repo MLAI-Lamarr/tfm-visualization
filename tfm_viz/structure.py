@@ -17,9 +17,14 @@ and each section role is shown (web/src/lib/renderers/index.ts, web/src/lib/view
                                             # for unused cells), count = output (batch,) valid cells
       "modules":    {module: {"description": str}}  # every module the sections use: what it does
                                             # in this model (the frontend fixes the titles)
-      "sections":   [section, ...]
+      "sections":   [section, ...],
+      "summary":    str                     # one line: what the model is (the guided tour's model step)
     }
-    section = {"id", "title", "role", "module", "per_layer": bool, "stages": [stage, ...],  # plus, optionally:
+    section = {"id", "title", "role", "module", "per_layer": bool, "stages": [stage, ...],
+               "explanation": str,          # what the section does, in plain words (the guided tour)
+               "references": [{"source", "label", "url"}, ...],  # where its source says so; source in
+                                                                  # REFERENCE_SOURCES, label e.g. "TabPFN §3"
+               # plus, optionally:
                "layers": {"count": int, "heads": int},  # per-layer sections: their layer count and
                                                         # the heads of their per-head stages
                "tokens": {"readout": int}}              # token sections: the first `readout`
@@ -130,6 +135,9 @@ INPUT_BINDINGS = {
     "default_layer_weights",  # the manifest's default_layer_weights
 }
 
+
+# Where a section's explanation comes from
+REFERENCE_SOURCES = {"paper", "blog", "code"}
 
 SECTION_INPUT = "input"
 
@@ -306,4 +314,27 @@ def validate_modules(structure: dict) -> list[str]:
     errors += [f"modules: {m!r} has no description" for m in dict.fromkeys(used)
                if not (described.get(m) or {}).get("description")]
     errors += [f"modules: {m!r} is described but no section uses it" for m in described if m not in used]
+    return errors
+
+
+def validate_explanations(structure: dict) -> list[str]:
+    """The texts of the guided tour (tfm_viz/explanations.py): a model summary, and per section an explanation
+    with at least one reference {source, label, url}. Checked by export_onnx.py and the tests, apart from
+    validate_structure, which only checks the graph."""
+    errors = [] if isinstance(structure.get("summary"), str) and structure["summary"].strip() else ["no summary"]
+    for section in structure["sections"]:
+        where = f"section {section['id']}"
+        if not (isinstance(section.get("explanation"), str) and section["explanation"].strip()):
+            errors.append(f"{where}: no explanation")
+        references = section.get("references")
+        if not (isinstance(references, list) and references):
+            errors.append(f"{where}: no references")
+            continue
+        for r in references:
+            if not isinstance(r, dict) or set(r) != {"source", "label", "url"}:
+                errors.append(f"{where}: a reference is {{source, label, url}}, not {r!r}")
+            elif r["source"] not in REFERENCE_SOURCES:
+                errors.append(f"{where}: unknown reference source {r['source']!r}")
+            elif not (r["label"].strip() and r["url"].startswith("https://")):
+                errors.append(f"{where}: reference {r['label']!r} needs a label and an https url")
     return errors

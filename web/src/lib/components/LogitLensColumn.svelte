@@ -5,6 +5,7 @@
 	// test R², RMSE in the tooltip). Click a cell to pin its row, show its layer and open the row
 	// dialog of that probe (or, for Out, of the section's prediction stage). Train rows
 	// are gray: their label is part of the input, so their outputs are no predictions.
+	import { LENS_CELL, LENS_GAP, lensWidth, lensX } from '#lib/lens.ts';
 	import { nr } from '#lib/numbering.ts';
 	import { blocks, LAYOUT } from '#lib/layout.ts';
 	import type { App } from '#lib/state/app.svelte.ts';
@@ -19,9 +20,8 @@
 
 	let { app, section }: { app: App; section: Section } = $props();
 
-	const CELL = 5;
-	const GAP = 1;
-	const FINAL_GAP = 4;
+	const CELL = LENS_CELL;
+	const GAP = LENS_GAP;
 	const FOOTER = 28;
 
 	const structure = $derived(app.manifest!.structure);
@@ -42,8 +42,8 @@
 	const scoreLabel = $derived(columns[0]?.task === 'regression' ? 'R²' : 'accuracy');
 	const scoreText = (c: Column) =>
 		c.task === 'classification' ? `test accuracy: ${pct(c.accuracy)}` : `test R² ${formatR2(c.r2)} · RMSE ${formatTarget(c.rmse)}`;
-	const xOf = (i: number) => i * (CELL + GAP) + (i === columns.length - 1 ? FINAL_GAP : 0);
-	const width = $derived(xOf(columns.length - 1) + CELL);
+	const xOf = (i: number) => lensX(i, columns.length);
+	const width = $derived(lensWidth(columns.length));
 	const rows = $derived(app.result!.rows);
 	const rowList = (from: number, to: number) => Array.from({ length: Math.min(to, rows) - from }, (_, i) => from + i);
 	const pct = (v: number) => (Number.isNaN(v) ? '–' : `${(100 * v).toFixed(0)}%`);

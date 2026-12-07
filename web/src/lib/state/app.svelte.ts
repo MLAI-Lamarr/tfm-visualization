@@ -92,6 +92,10 @@ export class App {
 	creating = $state.raw<CreateRequest | null>(null);
 	/** the plot dialog (dataset and decision regions) is open */
 	plotting = $state(false);
+	/** the guided tour walks through the forward pass: the task, model, dataset, sample and split stay */
+	inputLocked = $state(false);
+	/** the guided tour hasn't reached the prediction yet: the input table's ŷ stays empty */
+	predictionsHidden = $state(false);
 
 	sample = $state(0);
 	trainSize = $state(0);
@@ -336,7 +340,7 @@ export class App {
 
 	/** Switch models: the dataset, sample, split and pinned row stay; layers, heads and dialogs reset */
 	async selectModel(name: string) {
-		if (name === this.manifest?.model || !this.engine) return;
+		if (name === this.manifest?.model || !this.engine || this.inputLocked) return;
 		const request = ++this.modelRequest;
 		try {
 			this.status = 'loading';
@@ -353,7 +357,7 @@ export class App {
 
 	/** Switch tasks: the task's first model and first dataset open (the input can't carry over) */
 	async selectTask(task: Task) {
-		if (task === this.task || !this.engine) return;
+		if (task === this.task || !this.engine || this.inputLocked) return;
 		const model = this.models.find((m) => taskOf(m) === task);
 		const first = this.datasets.find((d) => d.task === task);
 		if (!model || !first) return;
@@ -407,7 +411,7 @@ export class App {
 	}
 
 	async selectDataset(name: string) {
-		if (name === this.dataset?.name) return;
+		if (name === this.dataset?.name || this.inputLocked) return;
 		try {
 			this.setDataset(await this.loadDatasetEntry(name));
 		} catch (err) {
@@ -461,7 +465,7 @@ export class App {
 
 	/** Step to the dataset's next pre-drawn sample */
 	resample() {
-		if (!this.dataset) return;
+		if (!this.dataset || this.inputLocked) return;
 		this.sample = (this.sample + 1) % this.dataset.samples.length;
 		this.changed();
 	}
@@ -475,7 +479,7 @@ export class App {
 	 * two rows on each side) */
 	setTrainSize(trainSize: number) {
 		const clamped = clampTrainSize(trainSize, this.labels, this.dataset?.task === 'regression');
-		if (clamped === this.trainSize) return;
+		if (clamped === this.trainSize || this.inputLocked) return;
 		this.trainSize = clamped;
 		this.changed();
 	}
