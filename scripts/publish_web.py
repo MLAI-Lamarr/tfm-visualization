@@ -3,10 +3,13 @@
     uv run python scripts/publish_web.py [--model tabpfn_v1 ...]
 
 Writes web/static/data/ (gitignored):
-  index.json                      {"models": [{name, title, task, summary}, ...], "datasets": [{name, title, group}, ...]}
+  index.json                      {"models": [{name, title, task, summary, credits}, ...],
+                                   "datasets": [{name, title, group}, ...]}
   models/<model>/manifest.json    the export manifest plus "chunks" (the ONNX file's parts in
                                   order), "onnx_bytes" and "onnx_sha256" (the browser cache key)
   models/<model>/<model>.onnx.partN
+  models/<model>/LICENSE, NOTICE  the model package's license files (tfm_viz.credits; WEIGHTS_LICENSE too
+                                  when the weights have their own license): the site redistributes the weights
   datasets/<name>.json            see tfm_viz.datasets.preset (specs from datasets/ and datasets/local/)
 The ONNX file is split so no single file is too large to fetch and cache.
 """
@@ -16,6 +19,7 @@ import json
 import shutil
 
 from tfm_viz import EXPORTS_DIR, ROOT
+from tfm_viz.credits import credits, license_files
 from tfm_viz.datasets import catalog, index_entry, preset
 from tfm_viz.exporters import REGISTRY
 
@@ -38,6 +42,8 @@ def publish_model(model: str) -> None:
     manifest["onnx_bytes"] = len(data)
     manifest["onnx_sha256"] = hashlib.sha256(data).hexdigest()
     (out_dir / "manifest.json").write_text(json.dumps(manifest))
+    for path in license_files(model):
+        shutil.copyfile(path, out_dir / path.name)
     print(f"{model}: {len(chunks)} chunks, {len(data) / 1e6:.0f} MB")
 
 
@@ -65,7 +71,7 @@ def main() -> None:
     manifests = {m: json.loads((DATA_DIR / "models" / m / "manifest.json").read_text()) for m in published}
     models = [{"name": m, "title": manifests[m].get("title", m),
                "task": manifests[m]["structure"].get("task", "classification"),
-               "summary": manifests[m]["structure"].get("summary", "")} for m in published]
+               "summary": manifests[m]["structure"].get("summary", ""), "credits": credits(m)} for m in published]
     index = {"models": models, "datasets": [index_entry(s) for s in specs.values()]}
     (DATA_DIR / "index.json").write_text(json.dumps(index, ensure_ascii=False))
     print(f"datasets: {', '.join(specs)}")

@@ -4,6 +4,8 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="text-scale" content="scale" />
+		<!-- adds COOP/COEP where the host does not (GitHub Pages), so onnxruntime runs multi-threaded -->
+		<script src="%sveltekit.assets%/coi-serviceworker.js"></script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

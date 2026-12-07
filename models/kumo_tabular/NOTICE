@@ -25,7 +25,8 @@ nn.Module that removes dropped columns with a gather instead of data-dependent s
 
 The checkpoint is not part of this package. It is downloaded from
 https://huggingface.co/nvidia/Kumo-Tabular (revision v1.0.1), released under the OpenMDW
-License Agreement, version 1.1, Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES.
+License Agreement, version 1.1, Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES (its text:
+WEIGHTS_LICENSE, from the Hugging Face repository; published with the converted weights).
 
 sdm/nn/scaling.py (the source of LogScale / GatedLogScale) states that portions of it are
 derived from TabICLv2 (https://github.com/soda-inria/tabicl), BSD 3-Clause License:

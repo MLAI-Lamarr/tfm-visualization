@@ -1,0 +1,110 @@
+# Builds the web app with every model and dataset and deploys it to GitHub Pages
+# (https://mlai-lamarr.github.io/tfm-visualization/). Pull requests build and check, but do not deploy.
+#
+# The ONNX exports are the slow part (download ~450 MB of checkpoints, export 4 models on CPU): they are
+# cached and only rebuilt when the model packages, tfm_viz, the export scripts or the lock file change.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# one deploy at a time; a newer push to the same ref cancels a build still running
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      # the reference group (upstream code for the parity fixtures) and dev tools are not needed to export
+      - name: Install Python dependencies
+        run: uv sync --locked --no-default-groups
+
+      - name: Restore ONNX exports
+        id: exports
+        uses: actions/cache@v4
+        with:
+          path: exports
+          key: exports-${{ hashFiles('models/**', 'tfm_viz/**', 'scripts/export_onnx.py', 'uv.lock') }}
+
+      - name: Restore checkpoints
+        if: steps.exports.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: weights
+          key: weights-${{ hashFiles('scripts/download_weights.py', 'models/*/tfm_*/loader.py') }}
+
+      - name: Download checkpoints and export ONNX (with the ONNX vs torch check)
+        if: steps.exports.outputs.cache-hit != 'true'
+        run: |
+          for model in tabpfn_v1 kumo_tabular tabicl_v2_classifier tabicl_v2_regressor; do
+            uv run --no-sync python scripts/download_weights.py "$model"
+            uv run --no-sync python scripts/export_onnx.py --model "$model" --check
+          done
+
+      - name: Publish models and datasets into web/static/data
+        run: uv run --no-sync python scripts/publish_web.py
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: web
+        run: npm run check
+
+      - name: Unit tests
+        working-directory: web
+        run: npm run test:unit
+
+      - name: Configure Pages
+        id: pages
+        if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
+
+      - name: Build
+        working-directory: web
+        env:
+          # /tfm-visualization on Pages; a pull request builds with the same base path
+          BASE_PATH: ${{ steps.pages.outputs.base_path || format('/{0}', github.event.repository.name) }}
+        run: npm run build
+
+      - name: Upload site
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: web/build
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

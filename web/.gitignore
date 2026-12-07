@@ -24,6 +24,7 @@ vite.config.ts.timestamp-*
 # Playwright
 test-results
 
-# Published exports and datasets, copied onnxruntime wasm
+# Published exports and datasets, copied onnxruntime wasm and coi-serviceworker
 /static/data
 /static/ort
+/static/coi-serviceworker.js
