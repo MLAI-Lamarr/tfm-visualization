@@ -8,7 +8,7 @@ uv is installed at `~/.local/bin/uv`. Python 3.12, CPU-only torch (no GPU on thi
 
 ```bash
 uv sync                                                    # creates .venv/ (PyCharm interpreter path)
-uv run python scripts/download_weights.py tabpfn_v1        # base checkpoint -> weights/tabpfn_v1/
+uv run python scripts/download_weights.py tabpfn_v1        # base checkpoint + trained probes -> weights/tabpfn_v1/
 uv run python scripts/download_weights.py kumo_tabular     # small classifier (HF nvidia/Kumo-Tabular v1.0.1) -> weights/kumo_tabular/
 uv run python scripts/download_weights.py tabicl_v2_classifier   # and tabicl_v2_regressor (HF jingang/TabICL) -> weights/tabicl_v2/
 uv run python scripts/export_onnx.py --model tabpfn_v1 --check
@@ -48,7 +48,7 @@ Each model is a **trimmed copy of its original inference code**, not the full up
   - torch comes from the explicit `pytorch-cpu` index.
   - Dependency group `reference` (installed by default): upstream code the reference fixtures run, never imported by `tfm_viz` or `models/`. Kumo Tabular's is `structured-data-models` pinned to GitHub commit 30564cd (PyPI 0.2.1 predates the recipe and mask path ported here); TabICLv2's is PyPI `tabicl==2.2.0`.
 - `models/<model>/`: one trimmed model per directory, each a workspace member with its own `pyproject.toml`. The package is named `tfm_<model>` (`import tfm_tabpfn_v1`), so it never shadows the upstream package, which make_reference.py imports alongside it.
-- `weights/<model>/`: base checkpoint, plus per-layer probe decoders in `decoder/decoder_layer_{k}.pth`. Gitignored.
+- `weights/<model>/`: base checkpoint, plus per-layer probe decoders in `decoder/decoder_layer_{k}.pth`. Gitignored. TabPFN v1's 12 probes are in no upstream download: `download_weights.py` fetches them from this repo's release `probes-tabpfn-v1` (`tabpfn_v1_probes.zip`, sha256 checked).
 - `tfm_viz/`:
   - `__init__.py`: path constants (`WEIGHTS_DIR`, `EXPORTS_DIR`, `FIXTURES_DIR`)
   - `data.py`: `sample_task()`, which draws raw row subsets of iris / breast_cancer / wine, and diabetes as a regression task (numpy; for fixtures, exports and tests only)
